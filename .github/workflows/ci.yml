@@ -110,8 +110,11 @@ jobs:
           done
       - name: Apple platform builds
         run: |
+          # SwiftPM names the scheme; take it from the list rather than guessing.
+          scheme=$(xcodebuild -list -json | python3 -c 'import json,sys; d=json.load(sys.stdin); w=d.get("workspace") or d.get("project"); print(w["schemes"][0])')
+          echo "scheme: $scheme"
           for p in iOS tvOS watchOS visionOS; do
             echo "::group::$p"
-            xcodebuild -scheme Ntfy -destination "generic/platform=$p" build CODE_SIGNING_ALLOWED=NO -quiet
+            xcodebuild -scheme "$scheme" -destination "generic/platform=$p" build CODE_SIGNING_ALLOWED=NO -quiet
             echo "::endgroup::"
           done

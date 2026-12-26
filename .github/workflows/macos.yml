@@ -1,0 +1,60 @@
+name: macOS
+
+# Hosted macOS runners are short right now and jobs often get cancelled before they
+# start, which turns every push red. So macOS runs on release tags and by hand.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build (warnings as errors)
+        run: swift build -Xswiftc -warnings-as-errors
+      - name: Start test server
+        run: |
+          nohup python3 -u scripts/test_server.py 8091 8092 > test-server.log 2>&1 &
+          for i in $(seq 1 90); do
+            python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8092/echo/t/json', timeout=5)" 2>/dev/null && exit 0
+            sleep 1
+          done
+          curl -sS -v http://127.0.0.1:8092/echo/t/json || true
+          cat test-server.log; exit 1
+      - name: Test
+        shell: bash
+        env:
+          TEST_SERVER: http://127.0.0.1:8091
+          TEST_SERVER_REQUIRED: "1"
+        run: swift test 2>&1 | tee test.log; test ${PIPESTATUS[0]} -eq 0
+      - name: Check the live server tests ran
+        shell: bash
+        run: |
+          for t in testCrossOriginRedirectDropsCredentials testSameOriginRedirectKeepsCredentials \
+                   testStreamDeliversLinesAsTheyArrive testReconnectResumesFromLastIDAndSkipsDuplicates \
+                   testSplitLinesAndUnterminatedLastLine testCancellingTheConsumerStopsTheConnection \
+                   testSubscribeRedirectDropsCredentials testKeepalivesHoldOffTheIdleTimeout; do
+            grep -q "LiveServerTests $t\]' passed" test.log || { echo "missing pass: $t"; exit 1; }
+          done
+      - name: Apple platform builds
+        run: |
+          # SwiftPM names the scheme; take it from the list rather than guessing.
+          scheme=$(xcodebuild -list -json | python3 -c 'import json,sys; d=json.load(sys.stdin); w=d.get("workspace") or d.get("project"); print(w["schemes"][0])')
+          echo "scheme: $scheme"
+          platforms="iOS tvOS watchOS"
+          # visionOS needs Apple silicon; the Intel image can't build for it.
+          if xcodebuild -showdestinations -scheme "$scheme" | grep -q "platform:visionOS,"; then platforms="$platforms visionOS"; fi
+          for p in $platforms; do
+            echo "::group::$p"
+            xcodebuild -scheme "$scheme" -destination "generic/platform=$p" build CODE_SIGNING_ALLOWED=NO -quiet
+            echo "::endgroup::"
+          done

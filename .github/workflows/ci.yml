@@ -41,7 +41,7 @@ jobs:
       - name: Start test servers
         shell: bash
         run: |
-          nohup python3 scripts/test_server.py 8091 8092 > test-server.log 2>&1 &
+          nohup python3 -u scripts/test_server.py 8091 8092 > test-server.log 2>&1 &
           cd /tmp
           base="https://github.com/binwiederhier/ntfy/releases/download/v${NTFY_VERSION}"
           curl -fsSLO "$base/ntfy_${NTFY_VERSION}_linux_amd64.tar.gz"
@@ -89,11 +89,12 @@ jobs:
         run: swift build -Xswiftc -warnings-as-errors
       - name: Start test server
         run: |
-          nohup python3 scripts/test_server.py 8091 8092 > test-server.log 2>&1 &
-          for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8092/echo/t/json > /dev/null 2>&1 && exit 0
+          nohup python3 -u scripts/test_server.py 8091 8092 > test-server.log 2>&1 &
+          for i in $(seq 1 90); do
+            python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8092/echo/t/json', timeout=5)" 2>/dev/null && exit 0
             sleep 1
           done
+          curl -sS -v http://127.0.0.1:8092/echo/t/json || true
           cat test-server.log; exit 1
       - name: Test
         shell: bash

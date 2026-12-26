@@ -1,5 +1,7 @@
 name: CI
 
+# macOS jobs run on the Intel image for now: arm64 hosted runners are short and
+# jobs there often get cancelled before they start. Move back to macos-latest once that clears.
 on:
   push:
     branches: [main]
@@ -77,7 +79,7 @@ jobs:
 
   macos:
     name: macOS
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,7 +115,10 @@ jobs:
           # SwiftPM names the scheme; take it from the list rather than guessing.
           scheme=$(xcodebuild -list -json | python3 -c 'import json,sys; d=json.load(sys.stdin); w=d.get("workspace") or d.get("project"); print(w["schemes"][0])')
           echo "scheme: $scheme"
-          for p in iOS tvOS watchOS visionOS; do
+          platforms="iOS tvOS watchOS"
+          # visionOS needs Apple silicon; the Intel image has no visionOS SDK.
+          if xcodebuild -showsdks | grep -q xros; then platforms="$platforms visionOS"; fi
+          for p in $platforms; do
             echo "::group::$p"
             xcodebuild -scheme "$scheme" -destination "generic/platform=$p" build CODE_SIGNING_ALLOWED=NO -quiet
             echo "::endgroup::"

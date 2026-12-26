@@ -1,0 +1,120 @@
+import Foundation
+import XCTest
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+@testable import Ntfy
+
+/// Runs against scripts/test_server.py. Skipped unless TEST_SERVER is set to its first port's root, for example
+/// `http://127.0.0.1:8091`. CI sets TEST_SERVER_REQUIRED so a missing server fails instead of skipping.
+final class LiveServerTests: XCTestCase {
+    private func server() throws -> String {
+        let env = ProcessInfo.processInfo.environment
+        guard let value = env["TEST_SERVER"], !value.isEmpty else {
+            if env["TEST_SERVER_REQUIRED"] == "1" { XCTFail("TEST_SERVER must be set in CI") }
+            throw XCTSkip("TEST_SERVER not set")
+        }
+        return value
+    }
+
+    private func topic() -> String { "t" + UUID().uuidString.prefix(8).lowercased() }
+
+    private func echoed(_ prefix: String) async throws -> [String: String] {
+        let c = try NtfyClient(
+            baseURL: URL(string: try server() + prefix)!, auth: .token("tk_secret"),
+            headers: ["X-Proxy-Key": "k", "Cookie": "c=1"])
+        let events = try await c.poll(topic: "t1")
+        let body = try XCTUnwrap(events.first?.message)
+        return try JSONDecoder().decode([String: String].self, from: Data(body.utf8))
+    }
+
+    func testCrossOriginRedirectDropsCredentials() async throws {
+        for prefix in ["/cross", "/cross-host"] {
+            let h = try await echoed(prefix)
+            XCTAssertEqual(h["x-served-by"], "b", prefix)
+            XCTAssertNil(h["authorization"], prefix)
+            XCTAssertNil(h["x-proxy-key"], prefix)
+            XCTAssertNil(h["cookie"], prefix)
+        }
+    }
+
+    func testSameOriginRedirectKeepsCredentials() async throws {
+        let h = try await echoed("/same")
+        XCTAssertEqual(h["x-served-by"], "a")
+        XCTAssertEqual(h["authorization"], "Bearer tk_secret")
+        XCTAssertEqual(h["x-proxy-key"], "k")
+    }
+
+    func testStreamDeliversLinesAsTheyArrive() async throws {
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/live")!)
+        let start = Date()
+        var got: [Event] = []
+        for try await e in c.subscribe(topics: [topic()], options: SubscribeOptions(reconnect: false)) {
+            got.append(e)
+            if got.count == 2 { break }
+        }
+        XCTAssertEqual(got.map(\.event), [.open, .message])
+        XCTAssertEqual(got.last?.message, "first")
+        // The server keeps the connection open for 20 s; we must have the message long before that.
+        XCTAssertLessThan(Date().timeIntervalSince(start), 8)
+    }
+
+    func testReconnectResumesFromLastIDAndSkipsDuplicates() async throws {
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/drop")!)
+        var got: [String] = []
+        let opts = SubscribeOptions(initialDelay: 0.05, maxDelay: 0.2)
+        for try await e in c.subscribe(topics: [topic()], options: opts) {
+            got.append(e.event == .open ? "open" : (e.message ?? ""))
+            if e.message == "second" || e.message?.hasPrefix("since=") == true || got.count > 6 { break }
+        }
+        XCTAssertEqual(got, ["open", "first", "open", "second"])
+    }
+
+    func testSplitLinesAndUnterminatedLastLine() async throws {
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/split")!)
+        var got: [String] = []
+        for try await e in c.subscribe(topics: [topic()], options: SubscribeOptions(reconnect: false)) {
+            got.append(e.message ?? "")
+        }
+        XCTAssertEqual(got, ["split", "tail"])
+    }
+
+    func testAuthErrorEndsTheStream() async throws {
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/auth")!)
+        do {
+            for try await _ in c.subscribe(topics: [topic()]) {}
+            XCTFail("expected an error")
+        } catch let e as NtfyError {
+            XCTAssertEqual(e.status, 401)
+            guard case .server(_, 40101, _, _) = e else { return XCTFail("\(e)") }
+        }
+    }
+
+    func testNonNtfyStreamEndsTheStream() async throws {
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/garbage")!)
+        do {
+            for try await _ in c.subscribe(topics: [topic()]) {}
+            XCTFail("expected an error")
+        } catch let e as NtfyError {
+            guard case .invalidResponse = e else { return XCTFail("\(e)") }
+        }
+    }
+
+    func testCancellingTheConsumerStopsTheConnection() async throws {
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/live")!)
+        let t = topic()
+        let task = Task {
+            var n = 0
+            for try await _ in c.subscribe(topics: [t]) { n += 1 }
+            return n
+        }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        task.cancel()
+        let start = Date()
+        let n = try await task.value
+        XCTAssertEqual(n, 2)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+    }
+}

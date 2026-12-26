@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Start a throwaway ntfy server for IntegrationTests.
+# Usage: start_ntfy.sh NTFY_BINARY PORT ENV_OUT
+# Writes NTFY_URL, NTFY_REQUIRED and the auth test settings to ENV_OUT (KEY=value lines).
+set -euo pipefail
+NTFY="$1"
+PORT="$2"
+OUT="$3"
+DIR="$(mktemp -d)"
+export NTFY_AUTH_FILE="$DIR/auth.db"
+export NTFY_AUTH_DEFAULT_ACCESS=read-write
+
+
+NTFY_BASE_URL="http://127.0.0.1:$PORT" \
+NTFY_LISTEN_HTTP="127.0.0.1:$PORT" \
+NTFY_CACHE_FILE="$DIR/cache.db" \
+NTFY_ATTACHMENT_CACHE_DIR="$DIR/attachments" \
+NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS="127.0.0.1" \
+  nohup "$NTFY" serve > "$DIR/server.log" 2>&1 &
+
+for i in $(seq 1 30); do
+  if curl -fsS "http://127.0.0.1:$PORT/v1/health" > /dev/null 2>&1; then break; fi
+  sleep 1
+done
+curl -fsS "http://127.0.0.1:$PORT/v1/health" > /dev/null || { cat "$DIR/server.log"; exit 1; }
+
+# The auth database is created by the server, so users come after it starts.
+PASS="pw-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+NTFY_PASSWORD="$PASS" "$NTFY" user add tester > /dev/null
+"$NTFY" access tester locked rw > /dev/null
+"$NTFY" access everyone locked deny > /dev/null
+TOKEN="$("$NTFY" token add tester | grep -o 'tk_[A-Za-z0-9]*' | head -n1)"
+test -n "$TOKEN"
+
+cat > "$OUT" <<EOF
+NTFY_URL=http://127.0.0.1:$PORT
+NTFY_REQUIRED=1
+NTFY_PROTECTED_TOPIC=locked
+NTFY_USER=tester
+NTFY_PASS=$PASS
+NTFY_TOKEN=$TOKEN
+NTFY_LOG=$DIR/server.log
+EOF
+echo "ntfy up on $PORT ($DIR)"

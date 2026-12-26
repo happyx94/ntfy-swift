@@ -1,0 +1,105 @@
+# ntfy-swift
+
+[![CI](https://github.com/happyx94/ntfy-swift/actions/workflows/ci.yml/badge.svg)](https://github.com/happyx94/ntfy-swift/actions/workflows/ci.yml)
+[![Swift versions](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fhappyx94%2Fntfy-swift%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/happyx94/ntfy-swift)
+[![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fhappyx94%2Fntfy-swift%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/happyx94/ntfy-swift)
+
+Swift client for [ntfy](https://ntfy.sh): publish notifications and subscribe to topics on ntfy.sh or your own
+server. No dependencies, Swift 6 language mode, works on Apple platforms and Linux.
+
+This is an unofficial library and isn't affiliated with the ntfy project.
+
+## Install
+
+```swift
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.1.0"),
+```
+
+and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
+visionOS 1 or Linux with Swift 6.0 or newer.
+
+## Publish
+
+```swift
+import Ntfy
+
+let ntfy = try NtfyClient()  // https://ntfy.sh
+try await ntfy.publish(topic: "my-alerts", "Backup finished")
+
+let home = try NtfyClient(baseURL: URL(string: "https://ntfy.example.com")!, auth: .token("tk_..."))
+var m = Message(topic: "backups", message: "Nightly backup failed on nas01", title: "Backup", priority: .high)
+m.tags = ["warning", "floppy_disk"]
+m.click = URL(string: "https://nas01.example.com/logs")
+m.actions = [
+    .view(label: "Logs", url: URL(string: "https://nas01.example.com/logs")!),
+    .http(label: "Retry", url: URL(string: "https://nas01.example.com/api/retry")!, method: "POST", clear: true),
+]
+let sent = try await home.publish(m)
+print(sent.id, sent.expires ?? "not cached")
+```
+
+Every publish parameter is on `Message`: `title`, `priority`, `tags`, `click`, `icon`, `attach` (a URL),
+`filename`, `markdown`, `actions`, `delay`, `timezone`, `email`, `call`, `sequenceID`, `cache` and `firebase`.
+
+By default the message goes out as one JSON object. Pass `mode: .headers` to POST the text to the topic URL with
+`X-*` headers instead (non-ASCII values are RFC 2047 encoded, which ntfy decodes).
+
+Attach a file:
+
+```swift
+try await home.publish(Message(topic: "cameras", message: "Motion at the door"), attachment: jpegData, filename: "door.jpg")
+```
+
+Update, clear or delete a notification by sequence id:
+
+```swift
+try await home.publish(Message(topic: "jobs", message: "Export 10%", sequenceID: "export-42"))
+try await home.publish(Message(topic: "jobs", message: "Export done", sequenceID: "export-42"))
+try await home.clear(topic: "jobs", sequenceID: "export-42")
+try await home.delete(topic: "jobs", sequenceID: "export-42")
+```
+
+## Subscribe
+
+```swift
+for try await event in home.subscribe(topics: ["backups", "cameras"]) where event.isMessage {
+    print(event.topic, event.title ?? "", event.message ?? "")
+}
+```
+
+`subscribe` reads ntfy's JSON stream. When the connection drops it reconnects with `since=` set to the last message
+it saw, so nothing the server still has in its cache is missed, and it skips messages it already gave you. Bad
+credentials or a forbidden topic end the stream with an error instead of retrying. Tune it with `SubscribeOptions`
+(backoff, idle timeout, keepalives). Break out of the loop or cancel the task to stop.
+
+To read what's cached and return:
+
+```swift
+let recent = try await home.poll(topics: ["backups"], since: .duration(3600))
+let urgent = try await home.poll(topics: ["backups"], filter: Filter(priorities: [.high, .max]))
+```
+
+## Auth and redirects
+
+`.token("tk_...")` sends `Authorization: Bearer`, `.basic(username:password:)` sends Basic auth (use HTTPS).
+Extra headers, such as a reverse proxy's access header, go in `headers:`.
+
+The client's own session drops `Authorization`, `Cookie` and your extra headers when a redirect leads to another
+host, scheme or port. If you pass your own `URLSession`, give it a `CredentialStrippingRedirectDelegate` to keep
+that.
+
+## Errors
+
+Server errors come back as `NtfyError.server(status:code:message:link:)` with ntfy's own error code, for example
+`40301` for a forbidden topic. `isTransient` is true for 429 and 5xx. Topic names and sequence ids are checked
+locally (1 to 64 letters, digits, `-`, `_`), so a bad one never leaves the process.
+
+## Notes
+
+- Messages over the server's size limit (4096 bytes by default) are stored as an attachment by the server.
+- Tests run against a real ntfy server in CI on Linux, plus a local fake server for redirects and stream handling
+  on Linux and macOS.
+
+## License
+
+Apache-2.0

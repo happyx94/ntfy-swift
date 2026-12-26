@@ -1,0 +1,74 @@
+import Foundation
+
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+/// Follows redirects but removes credential headers when a redirect leads to another origin (scheme, host or
+/// port), so an ntfy token never reaches a host you didn't point the client at.
+///
+/// `Authorization`, `Proxy-Authorization` and `Cookie` are always removed, plus any names in `sensitiveHeaders`.
+/// Moving from `http` to `https` on the same host keeps them. URLs that can't be parsed count as another origin.
+///
+/// ``NtfyClient`` uses this delegate for the sessions it creates. If you pass your own `URLSession`, give it one:
+///
+/// ```swift
+/// let delegate = CredentialStrippingRedirectDelegate(sensitiveHeaders: ["X-Proxy-Key"])
+/// let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+/// ```
+public final class CredentialStrippingRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    public static let credentialHeaders = ["Authorization", "Proxy-Authorization", "Cookie"]
+
+    /// Every header name removed on a cross-origin redirect.
+    public let sensitiveHeaders: [String]
+
+    public init(sensitiveHeaders: [String] = []) {
+        var seen = Set<String>()
+        self.sensitiveHeaders = (Self.credentialHeaders + sensitiveHeaders).filter { seen.insert($0.lowercased()).inserted }
+    }
+
+    public func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(
+            redirected(request, original: task.originalRequest?.url ?? response.url, previous: task.currentRequest))
+    }
+
+    /// The request to follow when `previous` (first sent to `original`) is redirected to `request.url`. On a
+    /// same-origin redirect the credential headers are copied back from `previous`, because Apple's `URLSession`
+    /// drops `Authorization` on every redirect.
+    public func redirected(_ request: URLRequest, original: URL?, previous: URLRequest?) -> URLRequest {
+        var next = request
+        if let original, let target = request.url, Origin(original).allowsCredentials(to: Origin(target)) {
+            for name in sensitiveHeaders where next.value(forHTTPHeaderField: name) == nil {
+                if let value = previous?.value(forHTTPHeaderField: name) { next.setValue(value, forHTTPHeaderField: name) }
+            }
+            return next
+        }
+        let names = Set(sensitiveHeaders.map { $0.lowercased() })
+        for name in (request.allHTTPHeaderFields ?? [:]).keys where names.contains(name.lowercased()) {
+            next.setValue(nil, forHTTPHeaderField: name)
+        }
+        return next
+    }
+
+    struct Origin: Equatable {
+        var scheme: String?
+        var host: String?
+        var port: Int?
+
+        init(_ url: URL) {
+            let c = URLComponents(url: url, resolvingAgainstBaseURL: true)
+            scheme = c?.scheme?.lowercased()
+            host = c?.host.flatMap { $0.isEmpty ? nil : $0.lowercased() }
+            port = c?.port ?? (scheme == "http" ? 80 : scheme == "https" ? 443 : nil)
+        }
+
+        func allowsCredentials(to b: Origin) -> Bool {
+            guard scheme != nil, host != nil, b.scheme != nil, b.host != nil else { return false }
+            if self == b { return true }
+            return scheme == "http" && port == 80 && b.scheme == "https" && b.port == 443 && host == b.host
+        }
+    }
+}

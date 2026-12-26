@@ -1,13 +1,15 @@
 import Foundation
 
 /// The kind of event the server sent.
-public enum EventType: Sendable, Equatable, Hashable {
+public enum EventType: Sendable, Equatable, Hashable, Codable {
     case open
     case keepalive
     case message
     case messageDelete
     case messageClear
     case pollRequest
+    /// A type this library doesn't know yet, as received from the server. It encodes as its name, so
+    /// `.unknown("message")` decodes back as ``message``.
     case unknown(String)
 
     init(_ raw: String) {
@@ -33,10 +35,19 @@ public enum EventType: Sendable, Equatable, Hashable {
         case .unknown(let s): return s
         }
     }
+
+    public init(from decoder: Decoder) throws {
+        self.init(try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
+    }
 }
 
 /// A file attached to a message.
-public struct Attachment: Sendable, Equatable, Decodable {
+public struct Attachment: Sendable, Equatable, Codable {
     public var name: String
     public var url: URL?
     /// MIME type; only set for files uploaded to the server.
@@ -47,6 +58,24 @@ public struct Attachment: Sendable, Equatable, Decodable {
     public var expires: Date?
 
     enum CodingKeys: String, CodingKey { case name, url, type, size, expires }
+
+    public init(name: String, url: URL? = nil, type: String? = nil, size: Int64? = nil, expires: Date? = nil) {
+        self.name = name
+        self.url = url
+        self.type = type
+        self.size = size
+        self.expires = expires.map(wholeSeconds)
+    }
+
+    /// Writes the same JSON shape the server sends.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(url?.absoluteString, forKey: .url)
+        try c.encodeIfPresent(type, forKey: .type)
+        try c.encodeIfPresent(size, forKey: .size)
+        try c.encodeIfPresent(expires.map { unixSeconds($0) }, forKey: .expires)
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -62,7 +91,11 @@ public struct Attachment: Sendable, Equatable, Decodable {
 
 /// One message or control event, as returned by publish, poll and subscribe.
 /// See [the JSON message format](https://docs.ntfy.sh/subscribe/api/#json-message-format).
-public struct Event: Sendable, Equatable, Decodable {
+///
+/// `Event` is `Codable`: encoding writes the server's JSON format (times as Unix seconds) with the fields this
+/// library models, so events can be stored and decoded again later. Fields it doesn't model, such as action ids,
+/// are not kept.
+public struct Event: Sendable, Equatable, Codable {
     public var id: String
     public var time: Date
     public var expires: Date?
@@ -92,6 +125,51 @@ public struct Event: Sendable, Equatable, Decodable {
         case contentType = "content_type"
     }
 
+    /// Builds an event by hand, for tests and previews. `time` and `expires` are cut to whole seconds, as on the
+    /// wire, so the event encodes and decodes back equal. Setting them later keeps whatever you assign.
+    public init(
+        id: String, time: Date, expires: Date? = nil, event: EventType = .message, topic: String,
+        sequenceID: String? = nil, message: String? = nil, title: String? = nil, tags: [String] = [],
+        priority: Priority? = nil, click: URL? = nil, icon: URL? = nil, actions: [Action] = [],
+        attachment: Attachment? = nil, contentType: String? = nil
+    ) {
+        self.id = id
+        self.time = wholeSeconds(time)
+        self.expires = expires.map(wholeSeconds)
+        self.event = event
+        self.topic = topic
+        self.sequenceID = sequenceID
+        self.message = message
+        self.title = title
+        self.tags = tags
+        self.priority = priority
+        self.click = click
+        self.icon = icon
+        self.actions = actions
+        self.attachment = attachment
+        self.contentType = contentType
+    }
+
+    /// Writes the same JSON shape the server sends. Empty and missing fields are left out.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(unixSeconds(time), forKey: .time)
+        try c.encodeIfPresent(expires.map { unixSeconds($0) }, forKey: .expires)
+        try c.encode(event, forKey: .event)
+        try c.encode(topic, forKey: .topic)
+        try c.encodeIfPresent(sequenceID, forKey: .sequenceID)
+        try c.encodeIfPresent(message, forKey: .message)
+        try c.encodeIfPresent(title, forKey: .title)
+        if !tags.isEmpty { try c.encode(tags, forKey: .tags) }
+        try c.encodeIfPresent(priority?.rawValue, forKey: .priority)
+        try c.encodeIfPresent(click?.absoluteString, forKey: .click)
+        try c.encodeIfPresent(icon?.absoluteString, forKey: .icon)
+        if !actions.isEmpty { try c.encode(actions, forKey: .actions) }
+        try c.encodeIfPresent(attachment, forKey: .attachment)
+        try c.encodeIfPresent(contentType, forKey: .contentType)
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func opt<T: Decodable>(_ t: T.Type, _ k: CodingKeys) -> T? { (try? c.decodeIfPresent(t, forKey: k)) ?? nil }
@@ -113,3 +191,13 @@ public struct Event: Sendable, Equatable, Decodable {
         contentType = opt(String.self, .contentType)
     }
 }
+
+/// Unix seconds, rounded down, as ntfy writes times. Out-of-range dates are clamped.
+func unixSeconds(_ d: Date) -> Int64 {
+    let t = d.timeIntervalSince1970.rounded(.down)
+    guard t.isFinite else { return 0 }
+    return Int64(exactly: t) ?? (t < 0 ? Int64.min : Int64.max)
+}
+
+/// The same date with the fraction of a second dropped, as it comes back from the wire.
+func wholeSeconds(_ d: Date) -> Date { Date(timeIntervalSince1970: TimeInterval(unixSeconds(d))) }

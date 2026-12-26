@@ -52,7 +52,7 @@ public enum Action: Sendable, Equatable {
     }
 }
 
-extension Action: Decodable {
+extension Action: Codable {
     private struct Key: CodingKey {
         var stringValue: String
         var intValue: Int? { nil }
@@ -89,5 +89,35 @@ extension Action: Decodable {
             }
             self = .other(type: type, label: label, fields: fields)
         }
+    }
+
+    /// Writes the server's JSON shape. Unlike publishing, this also works for ``other(type:label:fields:)``, so
+    /// a stored event decodes back to the same value.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        func put(_ v: String?, _ k: String) throws { if let v { try c.encode(v, forKey: Key(k)) } }
+        func put(_ v: [String: String], _ k: String) throws { if !v.isEmpty { try c.encode(v, forKey: Key(k)) } }
+        let clear: Bool
+        switch self {
+        case .view(let label, let url, let cl):
+            try put("view", "action"); try put(label, "label"); try put(url.absoluteString, "url")
+            clear = cl
+        case .http(let label, let url, let method, let headers, let body, let cl):
+            try put("http", "action"); try put(label, "label"); try put(url.absoluteString, "url")
+            try put(method, "method"); try put(headers, "headers"); try put(body, "body")
+            clear = cl
+        case .broadcast(let label, let intent, let extras, let cl):
+            try put("broadcast", "action"); try put(label, "label"); try put(intent, "intent")
+            try put(extras, "extras")
+            clear = cl
+        case .copy(let label, let value, let cl):
+            try put("copy", "action"); try put(label, "label"); try put(value, "value")
+            clear = cl
+        case .other(let type, let label, let fields):
+            for (k, v) in fields where k != "action" && k != "label" { try put(v, k) }
+            try put(type, "action"); try put(label, "label")
+            clear = false
+        }
+        if clear { try c.encode(true, forKey: Key("clear")) }
     }
 }

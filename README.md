@@ -12,7 +12,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 ## Install
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.1.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.2.0"),
 ```
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
@@ -70,13 +70,27 @@ for try await event in home.subscribe(topics: ["backups", "cameras"]) where even
 `subscribe` reads ntfy's JSON stream. When the connection drops it reconnects with `since=` set to the last message
 it saw, so nothing the server still has in its cache is missed, and it skips messages it already gave you. Bad
 credentials or a forbidden topic end the stream with an error instead of retrying. Tune it with `SubscribeOptions`
-(backoff, idle timeout, keepalives). Break out of the loop or cancel the task to stop.
+(backoff, idle timeout, keepalives, buffering). Break out of the loop or cancel the task to stop.
+
+By default the stream keeps every event until you read it. For a consumer that can fall behind, cap it:
+`SubscribeOptions(buffering: .newest(100))`. Events dropped that way are not fetched again on reconnect; use `poll`
+with `since:` to catch up if you need them.
 
 To read what's cached and return:
 
 ```swift
 let recent = try await home.poll(topics: ["backups"], since: .duration(3600))
 let urgent = try await home.poll(topics: ["backups"], filter: Filter(priorities: [.high, .max]))
+```
+
+## Storing events
+
+`Event` is `Codable` and encodes in the server's JSON format (the fields this library models), so you can keep
+messages on disk and decode them later:
+
+```swift
+let data = try JSONEncoder().encode(recent)
+let restored = try JSONDecoder().decode([Event].self, from: data)
 ```
 
 ## Auth and redirects

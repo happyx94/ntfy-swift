@@ -94,6 +94,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.chunk(event(f"k{i}", "keepalive", topic))
             self.chunk(event("m1", "message", topic, message="after keepalives"))
             self.hold(5)
+        elif case == "burst":
+            self.chunk(event("o1", "open", topic))
+            for i in range(50):
+                self.chunk(event(f"m{i}", "message", topic, message=str(i)))
+            self.chunk(b"")
         elif case == "split":
             # One event cut across chunks, the last one without a trailing newline.
             line = event("m1", "message", topic, message="split")

@@ -18,17 +18,43 @@ public struct SubscribeOptions: Sendable, Equatable {
     public var idleTimeout: TimeInterval
     /// Also yield `keepalive` events.
     public var includeKeepalives: Bool
+    /// How many events the stream holds while the consumer is busy. See ``Buffering``.
+    public var buffering: Buffering
+
+    /// What the stream does with events that arrive faster than the consumer reads them. Every yielded event takes
+    /// a slot, including `open`, `message_delete` and `message_clear`, so those can be dropped too. Sizes below 1
+    /// count as 1.
+    public enum Buffering: Sendable, Equatable {
+        /// Keep every event. Memory grows if the consumer stalls.
+        case unbounded
+        /// Keep only the newest `n` events and drop older ones.
+        case newest(Int)
+        /// Keep the oldest `n` events and drop new ones until there is room.
+        case oldest(Int)
+    }
 
     /// Delays are capped at one day.
+    ///
+    /// Events dropped by a bounded ``buffering`` are gone for good: the stream already counts them as seen, so a
+    /// reconnect won't fetch them again. Use ``NtfyClient/poll(topics:since:scheduled:filter:)`` to catch up if that matters.
     public init(
         reconnect: Bool = true, initialDelay: TimeInterval = 1, maxDelay: TimeInterval = 60,
-        idleTimeout: TimeInterval = 90, includeKeepalives: Bool = false
+        idleTimeout: TimeInterval = 90, includeKeepalives: Bool = false, buffering: Buffering = .unbounded
     ) {
         self.reconnect = reconnect
         self.initialDelay = initialDelay
         self.maxDelay = maxDelay
         self.idleTimeout = idleTimeout
         self.includeKeepalives = includeKeepalives
+        self.buffering = buffering
+    }
+
+    var bufferingPolicy: AsyncThrowingStream<Event, Error>.Continuation.BufferingPolicy {
+        switch buffering {
+        case .unbounded: return .unbounded
+        case .newest(let n): return .bufferingNewest(max(1, n))
+        case .oldest(let n): return .bufferingOldest(max(1, n))
+        }
     }
 }
 
@@ -48,9 +74,19 @@ extension NtfyClient {
     public func subscribe(
         topics: [String], since: Since? = nil, filter: Filter = Filter(), options: SubscribeOptions = SubscribeOptions()
     ) -> AsyncThrowingStream<Event, Error> {
-        let (stream, continuation) = AsyncThrowingStream<Event, Error>.makeStream()
+        subscribe(topics: topics, since: since, filter: filter, options: options, onFinish: nil)
+    }
+
+    /// `onFinish` runs right before the stream finishes, after every event was handed to it. Tests use it.
+    func subscribe(
+        topics: [String], since: Since?, filter: Filter, options: SubscribeOptions,
+        onFinish: (@Sendable () -> Void)?
+    ) -> AsyncThrowingStream<Event, Error> {
+        let (stream, continuation) = AsyncThrowingStream<Event, Error>.makeStream(
+            bufferingPolicy: options.bufferingPolicy)
         let task = Task {
             await self.runSubscription(topics: topics, since: since, filter: filter, options: options, continuation)
+            onFinish?()
         }
         continuation.onTermination = { _ in task.cancel() }
         return stream

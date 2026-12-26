@@ -142,4 +142,26 @@ final class LiveServerTests: XCTestCase {
         XCTAssertEqual(n, 2)
         XCTAssertLessThan(Date().timeIntervalSince(start), 3)
     }
+
+    private func burst(_ buffering: SubscribeOptions.Buffering) async throws -> [String] {
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/burst")!)
+        let done = expectation(description: "stream finished")
+        let stream = c.subscribe(
+            topics: [topic()], since: nil, filter: Filter(), options: SubscribeOptions(reconnect: false, buffering: buffering),
+            onFinish: { done.fulfill() })
+        // Read nothing until the whole burst has gone into the buffer and the stream has finished.
+        await fulfillment(of: [done], timeout: 20)
+        var got: [String] = []
+        for try await e in stream { got.append(e.event == .open ? "open" : (e.message ?? "")) }
+        return got
+    }
+
+    func testBufferingKeepsNewestOrOldest() async throws {
+        let all = try await burst(.unbounded)
+        XCTAssertEqual(all.count, 51)
+        let newest = try await burst(.newest(3))
+        XCTAssertEqual(newest, ["47", "48", "49"])
+        let oldest = try await burst(.oldest(3))
+        XCTAssertEqual(oldest, ["open", "0", "1"])
+    }
 }

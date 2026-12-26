@@ -187,6 +187,22 @@ final class IntegrationTests: XCTestCase {
         }
     }
 
+    func testStoredEventsDecodeBackTheSame() async throws {
+        let c = try client()
+        let t = topic()
+        var m = Message(topic: t, message: "stored", title: "a", priority: .low, tags: ["x"])
+        m.attach = URL(string: "https://example.com/f.txt")
+        m.actions = [.copy(label: "Copy", value: "42")]
+        m.sequenceID = "s1"
+        _ = try await c.publish(m)
+        _ = try await c.publish(Message(topic: t, message: "file"), attachment: Data("file body".utf8), filename: "notes.txt")
+        let got = try await c.poll(topic: t)
+        XCTAssertEqual(got.count, 2)
+        let data = try JSONEncoder().encode(got)
+        XCTAssertEqual(try JSONDecoder().decode([Event].self, from: data), got)
+        XCTAssertNotNil(got.last?.attachment?.size, "uploaded files carry size and expiry")
+    }
+
     func testAuth() async throws {
         guard let protected = env["NTFY_PROTECTED_TOPIC"], let user = env["NTFY_USER"], let pass = env["NTFY_PASS"],
             let token = env["NTFY_TOKEN"]

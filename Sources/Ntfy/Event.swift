@@ -95,10 +95,11 @@ public struct Event: Sendable, Equatable, Decodable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func opt<T: Decodable>(_ t: T.Type, _ k: CodingKeys) -> T? { (try? c.decodeIfPresent(t, forKey: k)) ?? nil }
-        id = try c.decode(String.self, forKey: .id)
+        // Lenient on purpose: an event type a newer server adds shouldn't break the stream.
+        id = opt(String.self, .id) ?? ""
         time = Date(timeIntervalSince1970: TimeInterval(opt(Int64.self, .time) ?? 0))
         expires = opt(Int64.self, .expires).map { Date(timeIntervalSince1970: TimeInterval($0)) }
-        event = EventType(try c.decode(String.self, forKey: .event))
+        event = EventType(opt(String.self, .event) ?? "message")
         topic = opt(String.self, .topic) ?? ""
         sequenceID = opt(String.self, .sequenceID)
         message = opt(String.self, .message)

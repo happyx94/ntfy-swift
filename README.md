@@ -35,7 +35,7 @@ m.actions = [
     .http(label: "Retry", url: URL(string: "https://nas01.example.com/api/retry")!, method: "POST", clear: true),
 ]
 let sent = try await home.publish(m)
-print(sent.id, sent.expires ?? "not cached")
+print(sent.id, sent.expires.map { "\($0)" } ?? "not cached")
 ```
 
 Every publish parameter is on `Message`: `title`, `priority`, `tags`, `click`, `icon`, `attach` (a URL),
@@ -85,13 +85,13 @@ let urgent = try await home.poll(topics: ["backups"], filter: Filter(priorities:
 Extra headers, such as a reverse proxy's access header, go in `headers:`.
 
 The client's own session drops `Authorization`, `Cookie` and your extra headers when a redirect leads to another
-host, scheme or port. If you pass your own `URLSession`, give it a `CredentialStrippingRedirectDelegate` to keep
+host or port, or from https down to http. An http to https upgrade on the same host keeps them. If you pass your own `URLSession`, give it a `CredentialStrippingRedirectDelegate` to keep
 that.
 
 ## Errors
 
 Server errors come back as `NtfyError.server(status:code:message:link:)` with ntfy's own error code, for example
-`40301` for a forbidden topic. `isTransient` is true for 429 and 5xx. Topic names and sequence ids are checked
+`40301` for a forbidden topic. `isTransient` is true for 408, 429 and 5xx. Topic names and sequence ids are checked
 locally (1 to 64 letters, digits, `-`, `_`), so a bad one never leaves the process.
 
 ## Notes

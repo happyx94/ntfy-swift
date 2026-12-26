@@ -8,7 +8,7 @@ On port A:
   /cross/<topic>/json       302 to port B (another origin)
   /cross-host/<topic>/json  302 to localhost on port B
   /same/<topic>/json        302 to /echo/... on A
-  /stream/<case>/<topic>/json   fake subscription, see Handler.stream
+  /stream/<case>/<topic>/json   fake subscription (live, drop, split, idle, auth, garbage)
 """
 import json
 import socket
@@ -26,6 +26,8 @@ lock = threading.Lock()
 
 def event(id, kind, topic, **extra):
     e = {"id": id, "time": int(time.time()), "event": kind, "topic": topic}
+    if kind.startswith("message"):
+        e["expires"] = e["time"] + 3600
     e.update(extra)
     return (json.dumps(e) + "\n").encode()
 
@@ -85,6 +87,13 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.chunk(event("bad", "message", topic, message="since=" + query.get("since", "")))
             self.hold(20)
+        elif case == "idle":
+            self.chunk(event("o1", "open", topic))
+            for i in range(8):
+                time.sleep(0.5)
+                self.chunk(event(f"k{i}", "keepalive", topic))
+            self.chunk(event("m1", "message", topic, message="after keepalives"))
+            self.hold(5)
         elif case == "split":
             # One event cut across chunks, the last one without a trailing newline.
             line = event("m1", "message", topic, message="split")

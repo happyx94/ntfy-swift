@@ -1,9 +1,13 @@
 import Foundation
 
-/// Errors thrown by ``NtfyClient``.
+/// Errors thrown by ``NtfyClient``. Network failures come through as `URLError` (`.cancelled` when the task
+/// is cancelled).
 public enum NtfyError: Error, Sendable, Equatable {
     /// The base URL isn't a plain `http` or `https` URL.
     case invalidBaseURL(String)
+    /// A credential or extra header that can't be sent: it's empty or has a line break or NUL in it, or a Basic
+    /// user name has a `:`. The value names the header, never its content.
+    case invalidHeader(String)
     /// A topic or sequence id that the server would reject: it must be 1 to 64 letters, digits, `-` or `_`.
     case invalidTopic(String)
     /// The message can't be sent as given.
@@ -19,10 +23,10 @@ public enum NtfyError: Error, Sendable, Equatable {
         return nil
     }
 
-    /// Worth retrying later: rate limited (429) or a server-side failure (5xx).
+    /// Worth retrying later: request timeout (408), rate limited (429) or a server-side failure (5xx).
     public var isTransient: Bool {
         guard let status else { return false }
-        return status == 429 || status >= 500
+        return status == 408 || status == 429 || status >= 500
     }
 }
 
@@ -30,6 +34,7 @@ extension NtfyError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidBaseURL(let why): return "invalid ntfy base URL: \(why)"
+        case .invalidHeader(let name): return "invalid header value for \(name)"
         case .invalidTopic(let name): return "invalid topic or sequence id: \(name)"
         case .invalidMessage(let why): return "invalid message: \(why)"
         case .server(let status, let code, let message, _):
@@ -74,6 +79,6 @@ func checkName(_ s: String) throws {
 /// Header-safe form of a value. Printable ASCII goes as is; anything else (non-ASCII, line breaks) is sent as an
 /// RFC 2047 encoded word, which the ntfy server decodes for every header.
 func headerValue(_ s: String) -> String {
-    if s.utf8.allSatisfy({ $0 >= 0x20 && $0 < 0x7F }) && !s.hasPrefix("=?") { return s }
+    if s.utf8.allSatisfy({ $0 >= 0x20 && $0 < 0x7F }) && !s.contains("=?") { return s }
     return "=?UTF-8?B?" + Data(s.utf8).base64EncodedString() + "?="
 }

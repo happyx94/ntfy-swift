@@ -40,6 +40,31 @@ final class LiveServerTests: XCTestCase {
         }
     }
 
+    func testSubscribeRedirectDropsCredentials() async throws {
+        let c = try NtfyClient(
+            baseURL: URL(string: try server() + "/cross")!, auth: .token("tk_secret"), headers: ["X-Proxy-Key": "k"])
+        var body: String?
+        for try await e in c.subscribe(topics: [topic()], options: SubscribeOptions(reconnect: false)) where e.isMessage {
+            body = e.message
+        }
+        let h = try JSONDecoder().decode([String: String].self, from: Data(try XCTUnwrap(body).utf8))
+        XCTAssertEqual(h["x-served-by"], "b")
+        XCTAssertNil(h["authorization"])
+        XCTAssertNil(h["x-proxy-key"])
+    }
+
+    func testKeepalivesHoldOffTheIdleTimeout() async throws {
+        // Keepalives every 0.5 s for 4 s, then a message. A 2 s idle timeout must not fire in between.
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/idle")!)
+        var got: [String] = []
+        let opts = SubscribeOptions(reconnect: false, idleTimeout: 2)
+        for try await e in c.subscribe(topics: [topic()], options: opts) where e.isMessage {
+            got.append(e.message ?? "")
+            break
+        }
+        XCTAssertEqual(got, ["after keepalives"])
+    }
+
     func testSameOriginRedirectKeepsCredentials() async throws {
         let h = try await echoed("/same")
         XCTAssertEqual(h["x-served-by"], "a")

@@ -18,7 +18,7 @@ import Foundation
 /// The client is `Sendable`, every call is `async`, and cancelling the calling task cancels the request.
 public final class NtfyClient: Sendable {
     /// How to log in to a protected topic.
-    public enum Auth: Sendable, Equatable {
+    public enum Auth: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
         case none
         /// Access token, sent as `Authorization: Bearer <token>`.
         case token(String)
@@ -32,6 +32,17 @@ public final class NtfyClient: Sendable {
             case .basic(let u, let p): return "Basic " + Data("\(u):\(p)".utf8).base64EncodedString()
             }
         }
+
+        // Keep secrets out of print(), dump() and debugger output.
+        public var description: String {
+            switch self {
+            case .none: return "none"
+            case .token: return "token(<redacted>)"
+            case .basic(let u, _): return "basic(username: \(u), password: <redacted>)"
+            }
+        }
+        public var debugDescription: String { description }
+        public var customMirror: Mirror { Mirror(self, children: [], displayStyle: .enum) }
     }
 
     /// How ``publish(_:mode:)`` sends a message.
@@ -48,6 +59,8 @@ public final class NtfyClient: Sendable {
     public let auth: Auth
     /// Extra headers sent with every request, for example a proxy's access header.
     public let headers: [String: String]
+    /// The session used for publish and poll. A session the client made itself is invalidated when the client is
+    /// released, so don't keep using it after that.
     public let session: URLSession
     private let ownsSession: Bool
 
@@ -59,7 +72,8 @@ public final class NtfyClient: Sendable {
     ///   - session: session for publish and poll. By default the client makes its own with a
     ///     ``CredentialStrippingRedirectDelegate``. A session you pass is used as is. ``subscribe(topics:since:filter:options:)``
     ///     always opens its own session (with your session's configuration) because it needs a streaming delegate.
-    /// - Throws: ``NtfyError/invalidBaseURL(_:)``.
+    /// - Throws: ``NtfyError/invalidBaseURL(_:)`` for a bad URL (including one with a user or password in it; use
+    ///   `.basic` instead), ``NtfyError/invalidHeader(_:)`` for a credential or header with a line break or NUL in it.
     public init(
         baseURL: URL = URL(string: "https://ntfy.sh")!, auth: Auth = .none, headers: [String: String] = [:],
         session: URLSession? = nil
@@ -68,8 +82,22 @@ public final class NtfyClient: Sendable {
         guard ["http", "https"].contains(c?.scheme?.lowercased() ?? ""), c?.host?.isEmpty == false else {
             throw NtfyError.invalidBaseURL("\(baseURL.absoluteString) is not an http or https URL")
         }
+        guard c?.user == nil, c?.password == nil else {
+            throw NtfyError.invalidBaseURL("the URL must not contain a user or password; use auth: .basic")
+        }
         guard c?.query == nil, c?.fragment == nil else {
             throw NtfyError.invalidBaseURL("\(baseURL.absoluteString) must not have a query or fragment")
+        }
+        func clean(_ v: String) -> Bool { !v.unicodeScalars.contains { $0 == "\r" || $0 == "\n" || $0 == "\0" } }
+        switch auth {
+        case .none: break
+        case .token(let t):
+            guard clean(t), !t.isEmpty else { throw NtfyError.invalidHeader("Authorization") }
+        case .basic(let u, let p):
+            guard clean(u), clean(p), !u.contains(":") else { throw NtfyError.invalidHeader("Authorization") }
+        }
+        for (k, v) in headers where !clean(k) || !clean(v) || k.isEmpty || k.contains(":") {
+            throw NtfyError.invalidHeader(clean(k) ? k : "header name")
         }
         self.baseURL = baseURL
         self.auth = auth
@@ -96,6 +124,10 @@ public final class NtfyClient: Sendable {
     public func publish(_ message: Message, mode: PublishMode = .json) async throws -> Event {
         try checkName(message.topic)
         if let s = message.sequenceID { try checkName(s) }
+        if message.filename != nil && message.attach == nil {
+            // The server would turn the message text into a file.
+            throw NtfyError.invalidMessage("filename needs an attach URL; to upload a file use publish(_:attachment:filename:)")
+        }
         var req: URLRequest
         switch mode {
         case .json:
@@ -103,6 +135,7 @@ public final class NtfyClient: Sendable {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         case .headers:
             req = request("POST", [message.topic], body: Data((message.message ?? "").utf8))
+            req.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
             for (k, v) in try message.headerFields() { req.setValue(headerValue(v), forHTTPHeaderField: k) }
         }
         return try await event(from: send(req))
@@ -114,8 +147,11 @@ public final class NtfyClient: Sendable {
         try await publish(Message(topic: topic, message: text))
     }
 
-    /// Upload `data` as the message's attachment. The text goes in `X-Message`; `filename` (or `message.filename`)
-    /// is the name shown in the app. The server must have attachments enabled.
+    /// Upload `data` as the message's attachment. The text goes in `X-Message`; `filename` (or `message.filename`,
+    /// else "attachment") is the name shown in the app. The server must have attachments enabled.
+    ///
+    /// The text travels in a header, so keep it short (proxies often cap headers at 8 KB), and note that the server
+    /// turns a literal `\n` in it into a line break.
     @discardableResult
     public func publish(_ message: Message, attachment data: Data, filename: String? = nil) async throws -> Event {
         try checkName(message.topic)
@@ -124,7 +160,8 @@ public final class NtfyClient: Sendable {
             throw NtfyError.invalidMessage("a message can't have both an uploaded attachment and an attach URL")
         }
         var m = message
-        if let filename { m.filename = filename }
+        // Without a name the server may take small text data as the message itself instead of a file.
+        m.filename = filename ?? m.filename ?? "attachment"
         var req = request("PUT", [m.topic], body: data)
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         if let text = m.message { req.setValue(headerValue(text), forHTTPHeaderField: "X-Message") }
@@ -187,9 +224,8 @@ public final class NtfyClient: Sendable {
         if query.isEmpty {
             c.percentEncodedQuery = nil
         } else {
-            // Encode '+', '&' and '=' too: Go reads '+' in a query as a space.
-            var allowed = CharacterSet.urlQueryAllowed
-            allowed.remove(charactersIn: "+&=")
+            // Only unreserved characters go as is: Go reads '+' as a space and drops any pair with a ';'.
+            let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~,")
             c.percentEncodedQuery = query.map { item in
                 let v = (item.value ?? "").addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
                 return item.name + "=" + v

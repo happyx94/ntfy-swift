@@ -91,6 +91,7 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(r.header("X-Markdown"), "yes")
         XCTAssertEqual(r.header("X-Email"), "ops@example.com")
         XCTAssertEqual(r.header("X-Cache"), "no")
+        XCTAssertEqual(r.header("Content-Type"), "text/plain; charset=utf-8")
         XCTAssertNil(r.header("X-Firebase"))
         let actions = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(try XCTUnwrap(r.header("X-Actions")).utf8)) as? [[String: Any]])
@@ -109,6 +110,25 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(r.header("X-Message"), "Snapshot ready")
         XCTAssertEqual(r.header("X-Filename"), "snap.jpg")
         XCTAssertEqual(r.header("X-Tags"), "camera")
+    }
+
+    func testAttachmentWithoutFilenameGetsOne() async throws {
+        StubProtocol.reset { _ in (200, publishedOK) }
+        try await client().publish(Message(topic: "t1", message: "log"), attachment: Data("short text".utf8))
+        XCTAssertEqual(StubProtocol.requests.first?.header("X-Filename"), "attachment")
+    }
+
+    func testFilenameWithoutAttachURLThrows() async throws {
+        StubProtocol.reset { _ in (200, publishedOK) }
+        var m = Message(topic: "t1", message: "x")
+        m.filename = "a.txt"
+        for mode in [NtfyClient.PublishMode.json, .headers] {
+            do {
+                try await client().publish(m, mode: mode)
+                XCTFail("expected an error")
+            } catch NtfyError.invalidMessage {}
+        }
+        XCTAssertTrue(StubProtocol.requests.isEmpty)
     }
 
     func testAttachmentAndAttachURLConflict() async throws {
@@ -167,7 +187,7 @@ final class ClientTests: XCTestCase {
         StubProtocol.reset { _ in (200, json(body)) }
         let events = try await client().poll(
             topics: ["a", "b"], since: .id("m0"), scheduled: true,
-            filter: Filter(title: "a+b c", priorities: [.high, .max], tags: ["x", "y"]))
+            filter: Filter(message: "a;b&c=d", title: "a+b c", priorities: [.high, .max], tags: ["x", "y"]))
         let r = try XCTUnwrap(StubProtocol.requests.first)
         XCTAssertEqual(r.url.path, "/a,b/json")
         let q = r.query
@@ -176,6 +196,9 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(q["scheduled"], "1")
         XCTAssertEqual(q["title"], "a+b c")
         XCTAssertTrue(r.url.absoluteString.contains("title=a%2Bb%20c"), r.url.absoluteString)
+        // Go drops query pairs that contain a raw ';'.
+        XCTAssertTrue(r.url.absoluteString.contains("message=a%3Bb%26c%3Dd"), r.url.absoluteString)
+        XCTAssertEqual(q["message"], "a;b&c=d")
         XCTAssertEqual(q["priority"], "4,5")
         XCTAssertEqual(q["tags"], "x,y")
 
@@ -237,6 +260,31 @@ final class ClientTests: XCTestCase {
             XCTAssertThrowsError(try NtfyClient(baseURL: URL(string: bad)!), bad)
         }
         XCTAssertEqual(try NtfyClient().baseURL.absoluteString, "https://ntfy.sh")
+        XCTAssertThrowsError(try NtfyClient(baseURL: URL(string: "https://u:p@example.com")!)) { e in
+            XCTAssertFalse("\(e)".contains(":p@"), "\(e)")
+        }
+    }
+
+    func testCredentialsAreCheckedAndRedacted() throws {
+        let base = URL(string: "https://example.com")!
+        let bad: [NtfyClient.Auth] = [
+            .token("a\r\nX-Evil: 1"), .token(""), .basic(username: "a:b", password: "p"),
+            .basic(username: "u", password: "p\n"),
+        ]
+        for auth in bad {
+            XCTAssertThrowsError(try NtfyClient(baseURL: base, auth: auth)) { e in
+                XCTAssertEqual(e as? NtfyError, .invalidHeader("Authorization"))
+            }
+        }
+        XCTAssertThrowsError(try NtfyClient(baseURL: base, headers: ["X-A": "1\r\nX-B: 2"]))
+        XCTAssertThrowsError(try NtfyClient(baseURL: base, headers: ["X-A\n": "1"]))
+        let c = try NtfyClient(baseURL: base, auth: .token("tk_hidden"))
+        var dumped = ""
+        dump(c.auth, to: &dumped)
+        for text in ["\(c.auth)", String(reflecting: c.auth), dumped] {
+            XCTAssertFalse(text.contains("tk_hidden"), text)
+        }
+        XCTAssertFalse("\(NtfyClient.Auth.basic(username: "u", password: "pw_hidden"))".contains("pw_hidden"))
     }
 
     func testPublishingUnknownActionThrows() async throws {
@@ -256,6 +304,7 @@ final class HelperTests: XCTestCase {
         XCTAssertEqual(headerValue("é"), "=?UTF-8?B?w6k=?=")
         XCTAssertEqual(headerValue("a\nb"), "=?UTF-8?B?" + Data("a\nb".utf8).base64EncodedString() + "?=")
         // Text that looks like an encoded word is encoded so the server doesn't decode it.
+        XCTAssertEqual(headerValue("tag1,=?UTF-8?B?Zm9v?="), "=?UTF-8?B?" + Data("tag1,=?UTF-8?B?Zm9v?=".utf8).base64EncodedString() + "?=")
         XCTAssertEqual(headerValue("=?x?="), "=?UTF-8?B?" + Data("=?x?=".utf8).base64EncodedString() + "?=")
     }
 
@@ -269,8 +318,10 @@ final class HelperTests: XCTestCase {
     }
 
     func testSubscriptionStateResumesAndDedupes() throws {
-        func ev(_ id: String, _ type: String, time: Int = 100) throws -> Event {
-            try JSONDecoder().decode(Event.self, from: json(#"{"id":"\#(id)","time":\#(time),"event":"\#(type)","topic":"t"}"#))
+        func ev(_ id: String, _ type: String, time: Int = 100, cached: Bool = true) throws -> Event {
+            let exp = cached ? #","expires":99999"# : ""
+            return try JSONDecoder().decode(
+                Event.self, from: json(#"{"id":"\#(id)","time":\#(time)\#(exp),"event":"\#(type)","topic":"t"}"#))
         }
         var s = SubscriptionState(cursor: nil)
         XCTAssertNotNil(s.accept(try ev("o1", "open", time: 42), includeKeepalives: false))
@@ -284,6 +335,16 @@ final class HelperTests: XCTestCase {
         XCTAssertNil(s.accept(try ev("m1", "message"), includeKeepalives: false), "duplicate after reconnect")
         XCTAssertNotNil(s.accept(try ev("m2", "message_delete"), includeKeepalives: false))
         XCTAssertEqual(s.cursor, .id("m2"))
+        // A message sent with cache off isn't in the server's cache, so resume by time instead.
+        XCTAssertNotNil(s.accept(try ev("m3", "message", time: 120, cached: false), includeKeepalives: false))
+        XCTAssertEqual(s.cursor, .date(Date(timeIntervalSince1970: 120)))
+    }
+
+    func testLenientEventDecoding() throws {
+        let e = try JSONDecoder().decode(Event.self, from: json(#"{"time":5,"event":"something_new","topic":"t"}"#))
+        XCTAssertEqual(e.id, "")
+        XCTAssertEqual(e.event, .unknown("something_new"))
+        XCTAssertThrowsError(try StreamDelegate.parse(Data("<html>".utf8)[...]))
     }
 
     func testRedirectOrigins() {

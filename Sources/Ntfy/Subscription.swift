@@ -19,6 +19,7 @@ public struct SubscribeOptions: Sendable, Equatable {
     /// Also yield `keepalive` events.
     public var includeKeepalives: Bool
 
+    /// Delays are capped at one day.
     public init(
         reconnect: Bool = true, initialDelay: TimeInterval = 1, maxDelay: TimeInterval = 60,
         idleTimeout: TimeInterval = 90, includeKeepalives: Bool = false
@@ -70,7 +71,10 @@ extension NtfyClient {
             out.finish(throwing: error)
             return
         }
-        let state = Locked(SubscriptionState(cursor: since))
+        // Pin a relative start to a fixed time, so a reconnect before the first message doesn't move the window.
+        var start = since
+        if case .duration(let secs) = since { start = .date(Date().addingTimeInterval(-max(0, secs))) }
+        let state = Locked(SubscriptionState(cursor: start))
         var failures = 0
         while !Task.isCancelled {
             state.withLock { $0.messagesThisConnection = 0 }
@@ -98,6 +102,11 @@ extension NtfyClient {
                 out.finish(throwing: ntfy)
                 return
             }
+            if let url = failure as? URLError, Self.fatalURLErrors.contains(url.code) {
+                // TLS, ATS or URL problems that a retry won't fix.
+                out.finish(throwing: url)
+                return
+            }
             guard options.reconnect else {
                 if let failure { out.finish(throwing: failure) } else { out.finish() }
                 return
@@ -108,7 +117,7 @@ extension NtfyClient {
                 failures = 0
             }
             let base = min(options.maxDelay, options.initialDelay * pow(2, Double(min(failures, 30))))
-            let delay = max(0, base * Double.random(in: 0.5...1.0))
+            let delay = min(86400, max(0, base * Double.random(in: 0.5...1.0)))
             failures += 1
             do {
                 try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -118,6 +127,12 @@ extension NtfyClient {
         }
         out.finish()
     }
+
+    static let fatalURLErrors: Set<URLError.Code> = [
+        .badURL, .unsupportedURL, .appTransportSecurityRequiresSecureConnection, .serverCertificateUntrusted,
+        .serverCertificateHasBadDate, .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot,
+        .secureConnectionFailed, .clientCertificateRejected, .clientCertificateRequired, .userAuthenticationRequired,
+    ]
 
     /// One HTTP connection: calls `onEvent` for every event line until the server closes the stream. Throws for
     /// a non-2xx answer, a broken line or a network error.
@@ -167,7 +182,8 @@ struct SubscriptionState {
             if recent.contains(e.id) { return nil }
             recent.append(e.id)
             if recent.count > 500 { recent.removeFirst(recent.count - 500) }
-            cursor = .id(e.id)
+            // Messages sent with cache off aren't in the server's cache, so the server can't resume from their id.
+            cursor = e.expires == nil ? .date(e.time) : .id(e.id)
             messagesThisConnection += 1
             return e
         default:

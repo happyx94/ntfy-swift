@@ -91,6 +91,13 @@ final class IntegrationTests: XCTestCase {
         XCTAssertEqual(data, bytes)
     }
 
+    func testTextAttachmentWithoutFilenameStaysAFile() async throws {
+        let c = try client()
+        let sent = try await c.publish(Message(topic: topic(), message: "see file"), attachment: Data("short log line".utf8))
+        XCTAssertEqual(sent.message, "see file")
+        XCTAssertEqual(sent.attachment?.name, "attachment")
+    }
+
     func testSubscribeGetsLiveMessages() async throws {
         let c = try client()
         let t = topic()

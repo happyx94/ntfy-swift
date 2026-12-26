@@ -117,8 +117,8 @@ jobs:
           scheme=$(xcodebuild -list -json | python3 -c 'import json,sys; d=json.load(sys.stdin); w=d.get("workspace") or d.get("project"); print(w["schemes"][0])')
           echo "scheme: $scheme"
           platforms="iOS tvOS watchOS"
-          # visionOS needs Apple silicon; the Intel image has no visionOS SDK.
-          if xcodebuild -showsdks | grep -q xros; then platforms="$platforms visionOS"; fi
+          # visionOS needs Apple silicon; the Intel image can't build for it.
+          if xcodebuild -showdestinations -scheme "$scheme" | grep -q "platform:visionOS,"; then platforms="$platforms visionOS"; fi
           for p in $platforms; do
             echo "::group::$p"
             xcodebuild -scheme "$scheme" -destination "generic/platform=$p" build CODE_SIGNING_ALLOWED=NO -quiet

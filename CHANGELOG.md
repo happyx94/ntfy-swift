@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The Android emulator tests moved out of CI into their own workflow that runs on release tags and
+  by hand, and the emulator boot is retried up to three times. CI still builds the library and the
+  tests for Android on every push and PR.
+
 ## 0.6.0
 
 - Reserved topics: `reserveTopic(_:everyone:)` reserves a topic or changes what everyone else may do on it, and

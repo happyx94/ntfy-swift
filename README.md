@@ -17,7 +17,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
 visionOS 1 or Linux with Swift 6.0 or newer, or Android with the Swift SDK for Android (CI runs the
-tests on an emulator with Swift 6.4).
+tests on an emulator with Swift 6.4 for each release).
 
 ## Publish
 

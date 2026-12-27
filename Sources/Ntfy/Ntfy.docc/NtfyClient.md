@@ -1,0 +1,28 @@
+# ``Ntfy/NtfyClient``
+
+## Topics
+
+### Creating a client
+
+- ``init(baseURL:auth:headers:session:)``
+- ``Auth``
+- ``baseURL``
+- ``auth``
+- ``headers``
+- ``session``
+
+### Publishing
+
+- ``publish(topic:_:)``
+- ``publish(_:mode:)``
+- ``publish(_:attachment:filename:)``
+- ``PublishMode``
+- ``clear(topic:sequenceID:)``
+- ``delete(topic:sequenceID:)``
+
+### Reading
+
+- ``subscribe(topics:since:filter:options:)``
+- ``subscribe(topic:since:)``
+- ``poll(topics:since:scheduled:filter:)``
+- ``poll(topic:since:)``

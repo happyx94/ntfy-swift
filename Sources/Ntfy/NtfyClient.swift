@@ -188,7 +188,11 @@ public final class NtfyClient: Sendable {
     /// Cached messages on one or more topics, then return. Without `since` the server sends its whole cache for the
     /// topics; pass the last id you saw to get only newer ones.
     ///
-    /// - Parameter scheduled: also return messages whose delayed delivery hasn't happened yet.
+    /// - Parameters:
+    ///   - topics: one or more topic names.
+    ///   - since: where to start in the cache. Nil returns everything the server still has.
+    ///   - scheduled: also return messages whose delayed delivery hasn't happened yet.
+    ///   - filter: only return messages that match.
     public func poll(
         topics: [String], since: Since? = nil, scheduled: Bool = false, filter: Filter = Filter()
     ) async throws -> [Event] {

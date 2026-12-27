@@ -72,7 +72,10 @@ jobs:
                    IntegrationTests.testTextAttachmentWithoutFilenameStaysAFile IntegrationTests.testInlineTemplate \
                    IntegrationTests.testBuiltInGitHubTemplate IntegrationTests.testTemplateErrorsComeBackWithServerCodes \
                    IntegrationTests.testFileAttachmentUploadAndDownload LiveServerTests.testFileAttachmentIsSentFromDisk \
-                   LiveServerTests.testFileUploadDoesNotFollowRedirects; do
+                   LiveServerTests.testFileUploadDoesNotFollowRedirects \
+                   AccountIntegrationTests.testAccountInfo AccountIntegrationTests.testAccessTokenLifecycle \
+                   AccountIntegrationTests.testDeleteOwnTokenLogsOut AccountIntegrationTests.testServerConfig \
+                   AccountIntegrationTests.testTokenCallsNeedALogin LiveServerTests.testAccessTokenCallsDoNotFollowRedirects; do
             grep -q "Test Case '$t' passed" test.log || { echo "missing pass: $t"; exit 1; }
           done
       - name: ntfy log

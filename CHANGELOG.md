@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+- Account API: `account()` returns the user name and role, tier, limits, today's usage with the reset time,
+  reserved topics and access tokens (`GET /v1/account`). Works anonymously too.
+- Access tokens: `createAccessToken(label:expires:)`, `updateAccessToken(_:label:expires:)` (rename, change the
+  expiry, or extend by the server default) and `deleteAccessToken(_:)`. The token to delete goes in the
+  `X-Token` header, not the URL. `AccessToken` keeps its secret out of `print()` and `dump()`. These calls don't
+  follow redirects, because their bodies carry token values; a redirect throws an error naming the new address.
+- `CredentialStrippingRedirectDelegate.credentialHeaders` now includes `X-Token`.
+- `serverConfig()` reads `GET /v1/config`: login, sign-up, reservations, e-mail, calls and disallowed topics.
+- `Account`, `AccessToken` and `ServerConfig` have public initializers for tests and previews.
+- New integration tests run all of this against a real ntfy server with auth.
+
 ## 0.4.0
 
 - `publish(_:attachmentFile:filename:)` uploads a file from disk as the attachment. `URLSession` streams it from

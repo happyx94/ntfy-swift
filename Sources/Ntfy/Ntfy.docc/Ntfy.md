@@ -42,6 +42,12 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 - ``Filter``
 - ``SubscribeOptions``
 
+### Account and tokens
+
+- ``Account``
+- ``AccessToken``
+- ``ServerConfig``
+
 ### Errors and redirects
 
 - ``NtfyError``

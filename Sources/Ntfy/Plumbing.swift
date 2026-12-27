@@ -41,7 +41,7 @@ final class TaskHandle: Sendable {
 extension URLSession {
     /// `data(for:)` built on the completion-handler API, which every Foundation has. Cancelling the Swift task
     /// cancels the request.
-    func fetch(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func fetch(_ request: URLRequest, taskDescription: String? = nil) async throws -> (Data, HTTPURLResponse) {
         let handle = TaskHandle()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<(Data, HTTPURLResponse), any Error>) in
@@ -54,6 +54,7 @@ extension URLSession {
                         c.resume(throwing: NtfyError.invalidResponse("not an HTTP response"))
                     }
                 }
+                task.taskDescription = taskDescription
                 handle.set(task)
                 task.resume()
             }

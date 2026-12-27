@@ -12,7 +12,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 ## Install
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.4.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.5.0"),
 ```
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
@@ -128,13 +128,42 @@ let data = try JSONEncoder().encode(recent)
 let restored = try JSONDecoder().decode([Event].self, from: data)
 ```
 
+## Account and access tokens
+
+Check what the server allows you and how much of it you've used today:
+
+```swift
+let me = try await home.account()
+if let limits = me.limits, let stats = me.stats {
+    print("\(stats.messagesRemaining) of \(limits.messages) messages left, resets \(stats.resetAt.map { "\($0)" } ?? "?")")
+    print("attachments up to \(limits.attachmentFileSize) bytes")
+}
+```
+
+Make a token for a script instead of handing it your password, and delete it when you're done:
+
+```swift
+let admin = try NtfyClient(baseURL: server, auth: .basic(username: "phil", password: password))
+let t = try await admin.createAccessToken(label: "backup script", expires: .after(30 * 86400))
+let script = try NtfyClient(baseURL: server, auth: .token(t.token))
+
+try await admin.updateAccessToken(t.token, label: "nightly backup")
+try await admin.deleteAccessToken(t.token)
+```
+
+`account()` also lists the user's tokens, tier and reserved topics. On a client using `.token` auth,
+`updateAccessToken()` without arguments extends its own token by the server's default (72 hours) and
+`deleteAccessToken()` deletes it, which logs the client out. The token calls need a login and don't follow redirects,
+since their bodies carry token values. `serverConfig()` tells you whether the server has logins, sign-up, reservations, e-mail or calls turned
+on.
+
 ## Auth and redirects
 
 `.token("tk_...")` sends `Authorization: Bearer`, `.basic(username:password:)` sends Basic auth (use HTTPS).
 Extra headers, such as a reverse proxy's access header, go in `headers:`.
 
-The client's own session drops `Authorization`, `Cookie` and your extra headers when a redirect leads to another
-host or port, or from https down to http. An http to https upgrade on the same host keeps them. If you pass your own `URLSession`, give it a `CredentialStrippingRedirectDelegate` to keep
+The client's own session drops `Authorization`, `Cookie`, `X-Token` and your extra headers when a redirect leads
+to another host or port, or from https down to http. An http to https upgrade on the same host keeps them. If you pass your own `URLSession`, give it a `CredentialStrippingRedirectDelegate` to keep
 that.
 
 ## Errors

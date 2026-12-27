@@ -305,7 +305,7 @@ public final class NtfyClient: Sendable {
         }
     }
 
-    func send(_ request: URLRequest, fromFile file: URL? = nil) async throws -> Data {
+    func send(_ request: URLRequest, fromFile file: URL? = nil, followRedirects: Bool = true) async throws -> Data {
         let (data, response): (Data, HTTPURLResponse)
         if let file {
             (data, response) = try await session.upload(request, fromFile: file)
@@ -313,6 +313,13 @@ public final class NtfyClient: Sendable {
                 let to = response.value(forHTTPHeaderField: "Location") ?? "another URL"
                 throw NtfyError.invalidResponse(
                     "the server redirected the upload (\(response.statusCode)) to \(to); use that address as baseURL")
+            }
+        } else if !followRedirects {
+            (data, response) = try await session.fetch(request, taskDescription: CredentialStrippingRedirectDelegate.noRedirectMarker)
+            if (300..<400).contains(response.statusCode) {
+                let to = response.value(forHTTPHeaderField: "Location") ?? "another URL"
+                throw NtfyError.invalidResponse(
+                    "the server redirected the request (\(response.statusCode)) to \(to); use that address as baseURL")
             }
         } else {
             (data, response) = try await session.fetch(request)

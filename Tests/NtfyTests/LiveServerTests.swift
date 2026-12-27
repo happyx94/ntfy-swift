@@ -58,6 +58,26 @@ final class LiveServerTests: XCTestCase {
         XCTAssertEqual(info.headers["content-type"], "application/octet-stream")
     }
 
+    func testAccessTokenCallsDoNotFollowRedirects() async throws {
+        for prefix in ["/cross-token", "/same-token"] {
+            let c = try NtfyClient(baseURL: URL(string: try server() + prefix)!, auth: .token("tk_secret"))
+            let calls: [(String, () async throws -> Void)] = [
+                ("create", { _ = try await c.createAccessToken(label: "x") }),
+                ("update", { _ = try await c.updateAccessToken("tk_other", label: "x") }),
+                ("delete", { try await c.deleteAccessToken("tk_other") }),
+            ]
+            for (name, call) in calls {
+                do {
+                    try await call()
+                    XCTFail("\(prefix) \(name): expected an error")
+                } catch NtfyError.invalidResponse(let why) {
+                    XCTAssertTrue(why.contains("307"), why)
+                    XCTAssertTrue(why.contains("/v1/account/token"), why)
+                }
+            }
+        }
+    }
+
     func testFileUploadDoesNotFollowRedirects() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("ntfy-redir-\(UUID().uuidString).bin")
         try Data(count: 64 * 1024).write(to: file)

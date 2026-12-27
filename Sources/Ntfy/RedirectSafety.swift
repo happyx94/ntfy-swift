@@ -7,7 +7,8 @@ import Foundation
 /// Follows redirects but removes credential headers when a redirect leads to another origin (scheme, host or
 /// port), so an ntfy token never reaches a host you didn't point the client at.
 ///
-/// `Authorization`, `Proxy-Authorization` and `Cookie` are always removed, plus any names in `sensitiveHeaders`.
+/// `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Token` (which carries the token to delete in
+/// ``NtfyClient/deleteAccessToken(_:)``) are always removed, plus any names in `sensitiveHeaders`.
 /// Moving from `http` to `https` on the same host keeps them. URLs that can't be parsed count as another origin.
 ///
 /// ``NtfyClient`` uses this delegate for the sessions it creates. If you pass your own `URLSession`, give it one:
@@ -17,11 +18,16 @@ import Foundation
 /// let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
 /// ```
 public final class CredentialStrippingRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
-    public static let credentialHeaders = ["Authorization", "Proxy-Authorization", "Cookie"]
+    public static let credentialHeaders = ["Authorization", "Proxy-Authorization", "Cookie", "X-Token"]
 
     /// `taskDescription` of the upload tasks ``NtfyClient/publish(_:attachmentFile:filename:)`` starts; this
     /// delegate doesn't follow redirects for them.
     static let fileUploadMarker = "ntfy-swift.file-upload"
+
+    /// `taskDescription` of the access token calls (create, update, delete). Their request and response bodies
+    /// carry token values, and a 307 or 308 would send the body on to the new address, so this delegate doesn't
+    /// follow redirects for them.
+    static let noRedirectMarker = "ntfy-swift.no-redirect"
 
     /// Every header name removed on a cross-origin redirect.
     public let sensitiveHeaders: [String]
@@ -37,7 +43,9 @@ public final class CredentialStrippingRedirectDelegate: NSObject, URLSessionTask
     ) {
         // Not every Foundation sends the file again after a redirect (swift-corelibs-foundation drops the body), so
         // file uploads stop at the redirect instead of arriving empty.
-        if task.taskDescription == Self.fileUploadMarker { return completionHandler(nil) }
+        if task.taskDescription == Self.fileUploadMarker || task.taskDescription == Self.noRedirectMarker {
+            return completionHandler(nil)
+        }
         completionHandler(
             redirected(request, original: task.originalRequest?.url ?? response.url, previous: task.currentRequest))
     }

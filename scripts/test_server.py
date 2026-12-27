@@ -12,6 +12,8 @@ On port A:
 PUT /upload/<topic> on either port answers with one message event whose body is JSON with the upload's size,
 CRC-32 and the request headers. PUT /cross-upload/<topic> (307 to port B) and /same-upload/<topic> (307 on A)
 redirect an upload.
+POST, PATCH and DELETE on /cross-token/... (307 to port B) and /same-token/... (307 on A) redirect the access token
+calls; anything else answers 404.
 """
 import json
 import socket
@@ -73,6 +75,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, b'{"code":40401,"http":404,"error":"page not found"}')
         info = {"size": size, "crc32": crc, "headers": {k.lower(): v for k, v in self.headers.items()}}
         self.send(200, event("up1", "message", parts[1], message=json.dumps(info)))
+
+    def token_redirect(self):
+        parts = urlsplit(self.path).path.strip("/").split("/")
+        try:
+            self.read_body()
+        except (ValueError, OSError):
+            self.close_connection = True
+            return self.send(400, b'{"code":40000,"http":400,"error":"bad request body"}')
+        rest = "/".join(parts[1:])
+        if parts[0] == "cross-token":
+            return self.redirect(f"http://127.0.0.1:{PORT_B}/{rest}", 307)
+        if parts[0] == "same-token":
+            return self.redirect(f"/{rest}", 307)
+        self.send(404, b'{"code":40401,"http":404,"error":"page not found"}')
+
+    do_POST = token_redirect
+    do_PATCH = token_redirect
+    do_DELETE = token_redirect
 
     def read_body(self):
         """Reads the whole request body (Content-Length or chunked); returns its size and CRC-32."""

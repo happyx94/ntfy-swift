@@ -30,3 +30,11 @@
 - ``subscribe(topic:since:)``
 - ``poll(topics:since:scheduled:filter:)``
 - ``poll(topic:since:)``
+
+### Account and tokens
+
+- ``account()``
+- ``createAccessToken(label:expires:)``
+- ``updateAccessToken(_:label:expires:)``
+- ``deleteAccessToken(_:)``
+- ``serverConfig()``

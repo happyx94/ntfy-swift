@@ -5,7 +5,7 @@
 [![Platforms](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fhappyx94%2Fntfy-swift%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/happyx94/ntfy-swift)
 
 Swift client for [ntfy](https://ntfy.sh): publish notifications and subscribe to topics on ntfy.sh or your own
-server. No dependencies, Swift 6 language mode, works on Apple platforms and Linux.
+server. No dependencies, Swift 6 language mode, works on Apple platforms, Linux and Android.
 
 This is an unofficial library and isn't affiliated with the ntfy project.
 
@@ -16,7 +16,8 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 ```
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
-visionOS 1 or Linux with Swift 6.0 or newer.
+visionOS 1 or Linux with Swift 6.0 or newer, or Android with the Swift SDK for Android (CI runs the
+tests on an emulator with Swift 6.4).
 
 ## Publish
 

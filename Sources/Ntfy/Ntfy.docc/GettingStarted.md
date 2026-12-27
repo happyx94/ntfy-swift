@@ -7,7 +7,7 @@ Send a notification, then read it back as a stream or from the server's cache.
 ### Add the package
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.2.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.3.0"),
 ```
 
 Then add `.product(name: "Ntfy", package: "ntfy-swift")` to your target.
@@ -58,6 +58,16 @@ Reuse a sequence id to update a notification in place, then clear or delete it:
 try await ntfy.publish(Message(topic: "jobs", message: "Export 10%", sequenceID: "export-42"))
 try await ntfy.publish(Message(topic: "jobs", message: "Export done", sequenceID: "export-42"))
 try await ntfy.clear(topic: "jobs", sequenceID: "export-42")
+```
+
+### Forward a webhook
+
+``NtfyClient/publish(_:template:json:)-9upeh`` sends a JSON payload and lets the server render the title, message and
+priority with a ``Template``: a built-in one such as ``Template/github``, a file on your server, or inline Go
+templates.
+
+```swift
+try await ntfy.publish(Message(topic: "repo-events"), template: .github, json: webhookBody)
 ```
 
 ### Subscribe

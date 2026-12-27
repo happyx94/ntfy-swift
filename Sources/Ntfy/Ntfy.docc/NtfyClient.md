@@ -16,6 +16,9 @@
 - ``publish(topic:_:)``
 - ``publish(_:mode:)``
 - ``publish(_:attachment:filename:)``
+- ``publish(_:template:json:)-9upeh``
+- ``publish(_:template:json:)-41us6``
+- ``publish(_:template:payload:encoder:)``
 - ``PublishMode``
 - ``clear(topic:sequenceID:)``
 - ``delete(topic:sequenceID:)``

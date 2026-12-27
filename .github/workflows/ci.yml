@@ -68,7 +68,8 @@ jobs:
                    LiveServerTests.testCrossOriginRedirectDropsCredentials LiveServerTests.testStreamDeliversLinesAsTheyArrive \
                    LiveServerTests.testReconnectResumesFromLastIDAndSkipsDuplicates \
                    LiveServerTests.testSubscribeRedirectDropsCredentials LiveServerTests.testKeepalivesHoldOffTheIdleTimeout \
-                   IntegrationTests.testTextAttachmentWithoutFilenameStaysAFile; do
+                   IntegrationTests.testTextAttachmentWithoutFilenameStaysAFile IntegrationTests.testInlineTemplate \
+                   IntegrationTests.testBuiltInGitHubTemplate IntegrationTests.testTemplateErrorsComeBackWithServerCodes; do
             grep -q "Test Case '$t' passed" test.log || { echo "missing pass: $t"; exit 1; }
           done
       - name: ntfy log

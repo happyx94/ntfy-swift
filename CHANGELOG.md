@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+- Message templating: `publish(_:template:json:)` sends a JSON payload (`Data` or `String`, or any `Encodable`
+  with `payload:`) and lets the server render the notification with a built-in template (`.github`, `.grafana`,
+  `.alertmanager`), a template file on the server (both need ntfy 2.14 or newer), or inline Go templates for the
+  title, message and priority. Template names, attach URLs and filenames (which make the server skip templating)
+  and empty or non-UTF-8 payloads are checked before anything is sent.
 - DocC catalog with a getting started article and grouped API pages, for the hosted docs on Swift Package Index.
 - Doc comment fixes so the docs build without warnings.
 

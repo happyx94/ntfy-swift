@@ -75,6 +75,74 @@ final class IntegrationTests: XCTestCase {
         XCTAssertEqual(e.actions, [.copy(label: "Kopieren ✂", value: "123456")])
     }
 
+    func testInlineTemplate() async throws {
+        let c = try client()
+        let t = topic()
+        let payload = Data(
+            #"{"status":"firing","title":"Disk 91% ✓","alerts":[{"labels":{"instance":"nas01"}},{"labels":{"instance":"nas02"}}]}"#
+                .utf8)
+        var m = Message(topic: t, tags: ["warning"])
+        m.sequenceID = "disk-alert"
+        let sent = try await c.publish(
+            m,
+            template: .inline(
+                title: "✓ {{.title}}", message: "{{range .alerts}}{{.labels.instance}}\n{{end}}",
+                priority: #"{{if eq .status "firing"}}5{{else}}3{{end}}"#),
+            json: payload)
+        XCTAssertEqual(sent.title, "✓ Disk 91% ✓")
+        let polled = try await c.poll(topic: t, since: .all)
+        let e = try XCTUnwrap(polled.first)
+        XCTAssertEqual(e.title, "✓ Disk 91% ✓")
+        XCTAssertEqual(e.message, "nas01\nnas02")
+        XCTAssertEqual(e.priority, .max)
+        XCTAssertEqual(e.tags, ["warning"])
+        XCTAssertEqual(e.sequenceID, "disk-alert")
+    }
+
+    func testBuiltInGitHubTemplate() async throws {
+        struct Star: Encodable {
+            struct User: Encodable { let login: String; let html_url: String }
+            struct Repo: Encodable { let name: String; let html_url: String }
+            let action = "created"
+            let starred_at = "2026-12-27T08:00:00Z"
+            let sender = User(login: "octocat", html_url: "https://github.com/octocat")
+            let repository = Repo(name: "hello", html_url: "https://github.com/octocat/hello")
+        }
+        let c = try client()
+        let t = topic()
+        let sent = try await c.publish(Message(topic: t, priority: .high), template: .github, payload: Star())
+        XCTAssertEqual(sent.title, "⭐ octocat starred hello")
+        XCTAssertEqual(sent.message?.contains("Stargazer: https://github.com/octocat"), true)
+        // The built-in file sets no priority, so the message's one applies (ntfy 2.32 and newer).
+        let polled = try await c.poll(topic: t, since: .all)
+        XCTAssertEqual(polled.first?.priority, .high)
+    }
+
+    func testTemplateErrorsComeBackWithServerCodes() async throws {
+        let c = try client()
+        do {
+            try await c.publish(Message(topic: topic()), template: .named("no-such-template"), json: "{}")
+            XCTFail("expected a server error")
+        } catch NtfyError.server(let status, let code, _, _) {
+            XCTAssertEqual(status, 400)
+            XCTAssertEqual(code, 40047)
+        }
+        do {
+            try await c.publish(Message(topic: topic()), template: .inline(message: "{{.a"), json: "{}")
+            XCTFail("expected a server error")
+        } catch NtfyError.server(let status, let code, _, _) {
+            XCTAssertEqual(status, 400)
+            XCTAssertEqual(code, 40043)
+        }
+        do {
+            try await c.publish(Message(topic: topic()), template: .inline(message: "{{.a}}"), json: "not json")
+            XCTFail("expected a server error")
+        } catch NtfyError.server(let status, let code, _, _) {
+            XCTAssertEqual(status, 400)
+            XCTAssertEqual(code, 40042)
+        }
+    }
+
     func testAttachmentUploadAndDownload() async throws {
         let c = try client()
         let t = topic()

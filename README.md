@@ -12,7 +12,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 ## Install
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.2.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.3.0"),
 ```
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
@@ -58,6 +58,31 @@ try await home.publish(Message(topic: "jobs", message: "Export done", sequenceID
 try await home.clear(topic: "jobs", sequenceID: "export-42")
 try await home.delete(topic: "jobs", sequenceID: "export-42")
 ```
+
+## Forward a webhook with a template
+
+The server can turn a JSON payload into the notification itself. Use one of its built-in templates for GitHub,
+Grafana or Alertmanager, a template file on your server (both need ntfy 2.14 or newer), or inline Go templates:
+
+```swift
+// A GitHub webhook body you received, as Data or String
+try await home.publish(Message(topic: "repo-events"), template: .github, json: body)
+
+// Inline: title, message and priority rendered from the payload
+try await home.publish(
+    Message(topic: "alerts", tags: ["rotating_light"]),
+    template: .inline(
+        title: "{{.title}}",
+        message: "{{range .alerts}}{{.labels.instance}}\n{{end}}",
+        priority: #"{{if eq .status "firing"}}5{{else}}3{{end}}"#),
+    json: alertJSON)
+```
+
+Pass `payload:` instead of `json:` to encode any `Encodable` value. The other `Message` fields (tags, click,
+actions, delay and so on) still apply. With a template file, the message's title, message and priority fill in
+what the file doesn't set; the built-in files set no priority, and servers before 2.32 ignore the one you send.
+Templating the priority inline needs ntfy 2.17 or newer. Template errors come back as `NtfyError.server` with
+ntfy's code, for example `40043` for a template that doesn't parse.
 
 ## Subscribe
 

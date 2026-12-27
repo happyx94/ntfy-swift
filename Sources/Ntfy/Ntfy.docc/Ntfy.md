@@ -30,6 +30,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 - ``Message``
 - ``Priority``
 - ``Action``
+- ``Template``
 - ``NtfyClient/PublishMode``
 
 ### Reading

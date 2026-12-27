@@ -42,7 +42,8 @@ jobs:
           for t in testCrossOriginRedirectDropsCredentials testSameOriginRedirectKeepsCredentials \
                    testStreamDeliversLinesAsTheyArrive testReconnectResumesFromLastIDAndSkipsDuplicates \
                    testSplitLinesAndUnterminatedLastLine testCancellingTheConsumerStopsTheConnection \
-                   testSubscribeRedirectDropsCredentials testKeepalivesHoldOffTheIdleTimeout; do
+                   testSubscribeRedirectDropsCredentials testKeepalivesHoldOffTheIdleTimeout testFileAttachmentIsSentFromDisk \
+                   testFileUploadDoesNotFollowRedirects; do
             grep -q "LiveServerTests $t\]' passed" test.log || { echo "missing pass: $t"; exit 1; }
           done
       - name: Apple platform builds

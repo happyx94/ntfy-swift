@@ -70,7 +70,9 @@ jobs:
                    LiveServerTests.testReconnectResumesFromLastIDAndSkipsDuplicates \
                    LiveServerTests.testSubscribeRedirectDropsCredentials LiveServerTests.testKeepalivesHoldOffTheIdleTimeout \
                    IntegrationTests.testTextAttachmentWithoutFilenameStaysAFile IntegrationTests.testInlineTemplate \
-                   IntegrationTests.testBuiltInGitHubTemplate IntegrationTests.testTemplateErrorsComeBackWithServerCodes; do
+                   IntegrationTests.testBuiltInGitHubTemplate IntegrationTests.testTemplateErrorsComeBackWithServerCodes \
+                   IntegrationTests.testFileAttachmentUploadAndDownload LiveServerTests.testFileAttachmentIsSentFromDisk \
+                   LiveServerTests.testFileUploadDoesNotFollowRedirects; do
             grep -q "Test Case '$t' passed" test.log || { echo "missing pass: $t"; exit 1; }
           done
       - name: ntfy log

@@ -9,12 +9,16 @@ On port A:
   /cross-host/<topic>/json  302 to localhost on port B
   /same/<topic>/json        302 to /echo/... on A
   /stream/<case>/<topic>/json   fake subscription (live, drop, split, idle, auth, garbage)
+PUT /upload/<topic> on either port answers with one message event whose body is JSON with the upload's size,
+CRC-32 and the request headers. PUT /cross-upload/<topic> (307 to port B) and /same-upload/<topic> (307 on A)
+redirect an upload.
 """
 import json
 import socket
 import sys
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -53,6 +57,49 @@ class Handler(BaseHTTPRequestHandler):
         if parts[0] == "stream" and len(parts) == 4:
             return self.stream(parts[1], parts[2], query)
         self.send(404, b'{"code":40401,"http":404,"error":"page not found"}')
+
+    def do_PUT(self):
+        parts = urlsplit(self.path).path.strip("/").split("/")
+        try:
+            size, crc = self.read_body()
+        except (ValueError, OSError):
+            self.close_connection = True
+            return self.send(400, b'{"code":40000,"http":400,"error":"bad request body"}')
+        if len(parts) == 2 and parts[0] == "cross-upload":
+            return self.redirect(f"http://127.0.0.1:{PORT_B}/upload/{parts[1]}", 307)
+        if len(parts) == 2 and parts[0] == "same-upload":
+            return self.redirect(f"/upload/{parts[1]}", 307)
+        if len(parts) != 2 or parts[0] != "upload":
+            return self.send(404, b'{"code":40401,"http":404,"error":"page not found"}')
+        info = {"size": size, "crc32": crc, "headers": {k.lower(): v for k, v in self.headers.items()}}
+        self.send(200, event("up1", "message", parts[1], message=json.dumps(info)))
+
+    def read_body(self):
+        """Reads the whole request body (Content-Length or chunked); returns its size and CRC-32."""
+        crc, size = 0, 0
+
+        def take(n):
+            nonlocal crc, size
+            while n:
+                data = self.rfile.read(min(n, 65536))
+                if not data:
+                    raise ValueError("body cut short")
+                crc = zlib.crc32(data, crc)
+                size += len(data)
+                n -= len(data)
+
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            while True:
+                n = int(self.rfile.readline().split(b";")[0].strip(), 16)
+                if n == 0:
+                    while self.rfile.readline() not in (b"\r\n", b"\n", b""):
+                        pass
+                    break
+                take(n)
+                self.rfile.readline()
+        else:
+            take(int(self.headers.get("Content-Length", "0")))
+        return size, crc
 
     def stream(self, case, topic, query):
         with lock:
@@ -128,8 +175,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def redirect(self, location):
-        self.send_response(302)
+    def redirect(self, location, status=302):
+        self.send_response(status)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
         self.end_headers()

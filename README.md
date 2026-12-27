@@ -12,7 +12,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 ## Install
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.3.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.4.0"),
 ```
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
@@ -49,6 +49,16 @@ Attach a file:
 ```swift
 try await home.publish(Message(topic: "cameras", message: "Motion at the door"), attachment: jpegData, filename: "door.jpg")
 ```
+
+Or send one straight from disk. It's streamed, not read into memory, and the file's name is used unless you pass
+`filename:`:
+
+```swift
+try await home.publish(Message(topic: "cameras", message: "Clip from the door"), attachmentFile: clipURL)
+```
+
+The server's attachment limit still applies (15 MB by default); a bigger file gets a 413. File uploads don't
+follow redirects, because not every platform sends the file again; point `baseURL` at the final address.
 
 Update, clear or delete a notification by sequence id:
 

@@ -159,14 +159,36 @@ public final class NtfyClient: Sendable {
         if message.attach != nil {
             throw NtfyError.invalidMessage("a message can't have both an uploaded attachment and an attach URL")
         }
-        var m = message
         // Without a name the server may take small text data as the message itself instead of a file.
-        m.filename = filename ?? m.filename ?? "attachment"
-        var req = request("PUT", [m.topic], body: data)
-        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        if let text = m.message { req.setValue(headerValue(text), forHTTPHeaderField: "X-Message") }
-        for (k, v) in try m.headerFields() { req.setValue(headerValue(v), forHTTPHeaderField: k) }
+        let req = try uploadRequest(message, filename: filename ?? message.filename ?? "attachment", body: data)
         return try await event(from: send(req))
+    }
+
+    /// Upload a file from disk as the message's attachment, without reading it into memory first. Otherwise works
+    /// like ``publish(_:attachment:filename:)``. The name shown in the app is `filename`, else `message.filename`,
+    /// else the file's own name.
+    ///
+    /// `URLSession` streams the upload from the file, so large files (a video clip, a log archive) don't have to
+    /// fit in memory. The server still applies its attachment size limit (15 MB by default) and answers 413 when
+    /// the file is too big. Don't change or delete the file while it's being sent.
+    ///
+    /// The client's own session doesn't follow redirects for file uploads, because not every platform sends the
+    /// file again after one: a redirect throws ``NtfyError/invalidResponse(_:)`` naming the new location, so you
+    /// can point `baseURL` there. A session you passed in handles redirects its own way.
+    ///
+    /// - Throws: ``NtfyError/invalidMessage(_:)`` if `fileURL` isn't a local file URL or doesn't point to a
+    ///   readable regular file (symbolic links are followed), before anything is sent.
+    @discardableResult
+    public func publish(_ message: Message, attachmentFile fileURL: URL, filename: String? = nil) async throws -> Event {
+        try checkName(message.topic)
+        if let s = message.sequenceID { try checkName(s) }
+        if message.attach != nil {
+            throw NtfyError.invalidMessage("a message can't have both an uploaded attachment and an attach URL")
+        }
+        try Self.checkRegularFile(fileURL)
+        let name = filename ?? message.filename ?? (fileURL.lastPathComponent.isEmpty ? "attachment" : fileURL.lastPathComponent)
+        let req = try uploadRequest(message, filename: name, body: nil)
+        return try await event(from: send(req, fromFile: fileURL))
     }
 
     /// Mark the notifications in a sequence as read and dismiss them (`message_clear`).
@@ -248,8 +270,53 @@ public final class NtfyClient: Sendable {
         return r
     }
 
-    func send(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await session.fetch(request)
+    func uploadRequest(_ message: Message, filename: String, body: Data?) throws -> URLRequest {
+        var m = message
+        m.filename = filename
+        var req = request("PUT", [m.topic], body: body)
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        if let text = m.message { req.setValue(headerValue(text), forHTTPHeaderField: "X-Message") }
+        for (k, v) in try m.headerFields() { req.setValue(headerValue(v), forHTTPHeaderField: k) }
+        return req
+    }
+
+    /// Checks that `url` is a file URL for a regular file (after following symbolic links) this process can read.
+    static func checkRegularFile(_ url: URL) throws {
+        guard url.isFileURL else {
+            throw NtfyError.invalidMessage("\(url.absoluteString) is not a file URL")
+        }
+        let path = url.resolvingSymlinksInPath().path
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: path, isDirectory: &isDirectory) else {
+            throw NtfyError.invalidMessage("no file at \(url.path)")
+        }
+        let type: FileAttributeType?
+        do {
+            type = try fm.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+        } catch {
+            throw NtfyError.invalidMessage("can't read \(url.path): \(error.localizedDescription)")
+        }
+        guard !isDirectory.boolValue, type == .typeRegular else {
+            throw NtfyError.invalidMessage("\(url.path) is not a regular file")
+        }
+        guard fm.isReadableFile(atPath: path) else {
+            throw NtfyError.invalidMessage("\(url.path) is not readable")
+        }
+    }
+
+    func send(_ request: URLRequest, fromFile file: URL? = nil) async throws -> Data {
+        let (data, response): (Data, HTTPURLResponse)
+        if let file {
+            (data, response) = try await session.upload(request, fromFile: file)
+            if (300..<400).contains(response.statusCode) {
+                let to = response.value(forHTTPHeaderField: "Location") ?? "another URL"
+                throw NtfyError.invalidResponse(
+                    "the server redirected the upload (\(response.statusCode)) to \(to); use that address as baseURL")
+            }
+        } else {
+            (data, response) = try await session.fetch(request)
+        }
         guard (200..<300).contains(response.statusCode) else {
             throw NtfyError.from(status: response.statusCode, body: data)
         }

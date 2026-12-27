@@ -61,4 +61,27 @@ extension URLSession {
             handle.cancel()
         }
     }
+
+    /// Upload task from a file, so the body is streamed from disk instead of held in memory.
+    func upload(_ request: URLRequest, fromFile file: URL) async throws -> (Data, HTTPURLResponse) {
+        let handle = TaskHandle()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<(Data, HTTPURLResponse), any Error>) in
+                let task = uploadTask(with: request, fromFile: file) { data, response, error in
+                    if let error {
+                        c.resume(throwing: error)
+                    } else if let http = response as? HTTPURLResponse {
+                        c.resume(returning: (data ?? Data(), http))
+                    } else {
+                        c.resume(throwing: NtfyError.invalidResponse("not an HTTP response"))
+                    }
+                }
+                task.taskDescription = CredentialStrippingRedirectDelegate.fileUploadMarker
+                handle.set(task)
+                task.resume()
+            }
+        } onCancel: {
+            handle.cancel()
+        }
+    }
 }

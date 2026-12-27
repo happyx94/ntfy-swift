@@ -7,7 +7,7 @@ Send a notification, then read it back as a stream or from the server's cache.
 ### Add the package
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.3.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.4.0"),
 ```
 
 Then add `.product(name: "Ntfy", package: "ntfy-swift")` to your target.
@@ -50,6 +50,12 @@ Attach a file with ``NtfyClient/publish(_:attachment:filename:)``:
 
 ```swift
 try await ntfy.publish(Message(topic: "cameras", message: "Motion at the door"), attachment: jpeg, filename: "door.jpg")
+```
+
+For a file on disk, ``NtfyClient/publish(_:attachmentFile:filename:)`` streams it instead of loading it into memory:
+
+```swift
+try await ntfy.publish(Message(topic: "cameras", message: "Clip from the door"), attachmentFile: clipURL)
 ```
 
 Reuse a sequence id to update a notification in place, then clear or delete it:

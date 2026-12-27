@@ -30,6 +30,50 @@ final class LiveServerTests: XCTestCase {
         return try JSONDecoder().decode([String: String].self, from: Data(body.utf8))
     }
 
+    func testFileAttachmentIsSentFromDisk() async throws {
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/upload")!, auth: .token("tk_secret"))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ntfy-up-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // A few MB, bigger than any single read buffer, with a pattern that catches reordered or dropped chunks.
+        var bytes = Data(count: 3 * 1024 * 1024 + 123)
+        bytes.withUnsafeMutableBytes { p in
+            for i in 0..<p.count { p[i] = UInt8(truncatingIfNeeded: i &* 31 &+ i >> 11) }
+        }
+        let file = dir.appendingPathComponent("clip.bin")
+        try bytes.write(to: file)
+        let sent = try await c.publish(Message(topic: topic(), message: "Clip ready", tags: ["movie_camera"]), attachmentFile: file)
+        struct Info: Decodable {
+            var size: Int
+            var crc32: UInt32
+            var headers: [String: String]
+        }
+        let info = try JSONDecoder().decode(Info.self, from: Data(try XCTUnwrap(sent.message).utf8))
+        XCTAssertEqual(info.size, bytes.count)
+        XCTAssertEqual(info.crc32, crc32(bytes))
+        XCTAssertEqual(info.headers["x-filename"], "clip.bin")
+        XCTAssertEqual(info.headers["x-message"], "Clip ready")
+        XCTAssertEqual(info.headers["x-tags"], "movie_camera")
+        XCTAssertEqual(info.headers["authorization"], "Bearer tk_secret")
+        XCTAssertEqual(info.headers["content-type"], "application/octet-stream")
+    }
+
+    func testFileUploadDoesNotFollowRedirects() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ntfy-redir-\(UUID().uuidString).bin")
+        try Data(count: 64 * 1024).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        for prefix in ["/cross-upload", "/same-upload"] {
+            let c = try NtfyClient(baseURL: URL(string: try server() + prefix)!, auth: .token("tk_secret"))
+            do {
+                try await c.publish(Message(topic: topic()), attachmentFile: file)
+                XCTFail("\(prefix): expected an error")
+            } catch NtfyError.invalidResponse(let why) {
+                XCTAssertTrue(why.contains("307"), why)
+                XCTAssertTrue(why.contains("/upload/"), why)
+            }
+        }
+    }
+
     func testCrossOriginRedirectDropsCredentials() async throws {
         for prefix in ["/cross", "/cross-host"] {
             let h = try await echoed(prefix)
@@ -164,4 +208,16 @@ final class LiveServerTests: XCTestCase {
         let oldest = try await burst(.oldest(3))
         XCTAssertEqual(oldest, ["open", "0", "1"])
     }
+}
+
+/// Plain CRC-32 (the zlib one), to compare an upload with what the test server received.
+func crc32(_ data: Data) -> UInt32 {
+    let table: [UInt32] = (0..<256).map { n in
+        var c = UInt32(n)
+        for _ in 0..<8 { c = c & 1 != 0 ? 0xEDB8_8320 ^ (c >> 1) : c >> 1 }
+        return c
+    }
+    var crc: UInt32 = 0xFFFF_FFFF
+    for b in data { crc = table[Int((crc ^ UInt32(b)) & 0xFF)] ^ (crc >> 8) }
+    return crc ^ 0xFFFF_FFFF
 }

@@ -16,6 +16,7 @@
 - ``publish(topic:_:)``
 - ``publish(_:mode:)``
 - ``publish(_:attachment:filename:)``
+- ``publish(_:attachmentFile:filename:)``
 - ``publish(_:template:json:)-9upeh``
 - ``publish(_:template:json:)-41us6``
 - ``publish(_:template:payload:encoder:)``

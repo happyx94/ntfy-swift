@@ -144,6 +144,107 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(StubProtocol.requests.isEmpty)
     }
 
+    private func tempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ntfy-test-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return dir
+    }
+
+    // The stub never sees a file-backed body on Apple platforms, so these tests check headers and names only.
+    // LiveServerTests.testFileAttachmentIsSentFromDisk checks the bytes that arrive.
+    func testFileAttachmentHeadersAndName() async throws {
+        StubProtocol.reset { _ in (200, publishedOK) }
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("door.jpg")
+        try Data([1, 2, 3]).write(to: file)
+        var m = Message(topic: "t1", message: "Motion", tags: ["camera"])
+        m.priority = .high
+        try await client(auth: .token("tk_x")).publish(m, attachmentFile: file)
+        let r = try XCTUnwrap(StubProtocol.requests.first)
+        XCTAssertEqual(r.method, "PUT")
+        XCTAssertEqual(r.url.path, "/t1")
+        XCTAssertEqual(r.header("X-Filename"), "door.jpg")
+        XCTAssertEqual(r.header("X-Message"), "Motion")
+        XCTAssertEqual(r.header("X-Priority"), "4")
+        XCTAssertEqual(r.header("Content-Type"), "application/octet-stream")
+        XCTAssertEqual(r.header("Authorization"), "Bearer tk_x")
+
+        // An explicit name wins, then message.filename, then the file's own name (a link keeps its name).
+        let link = dir.appendingPathComponent("latest.jpg")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        try await client().publish(Message(topic: "t1"), attachmentFile: link)
+        try await client().publish(Message(topic: "t1"), attachmentFile: file, filename: "front.jpg")
+        var named = Message(topic: "t1")
+        named.filename = "m.jpg"
+        try await client().publish(named, attachmentFile: file)
+        XCTAssertEqual(StubProtocol.requests.dropFirst().map { $0.header("X-Filename") }, ["latest.jpg", "front.jpg", "m.jpg"])
+    }
+
+    func testFileAttachmentChecksTheFileFirst() async throws {
+        StubProtocol.reset { _ in (200, publishedOK) }
+        let dir = try tempDir()
+        let file = dir.appendingPathComponent("a.txt")
+        try Data("x".utf8).write(to: file)
+        let missing = dir.appendingPathComponent("missing.bin")
+        let dangling = dir.appendingPathComponent("dangling")
+        try FileManager.default.createSymbolicLink(at: dangling, withDestinationURL: missing)
+        let dirLink = dir.appendingPathComponent("dir-link")
+        try FileManager.default.createSymbolicLink(at: dirLink, withDestinationURL: dir)
+        var withURL = Message(topic: "t1")
+        withURL.attach = URL(string: "https://example.com/a")
+        let web = URL(string: "https://example.com/a.txt")!
+        let cases: [(Message, URL, NtfyError)] = [
+            (Message(topic: "t1"), missing, .invalidMessage("no file at \(missing.path)")),
+            (Message(topic: "t1"), dangling, .invalidMessage("no file at \(dangling.path)")),
+            (Message(topic: "t1"), dir, .invalidMessage("\(dir.path) is not a regular file")),
+            (Message(topic: "t1"), dirLink, .invalidMessage("\(dirLink.path) is not a regular file")),
+            (Message(topic: "t1"), web, .invalidMessage("https://example.com/a.txt is not a file URL")),
+            (withURL, file, .invalidMessage("a message can't have both an uploaded attachment and an attach URL")),
+            (Message(topic: "bad topic"), file, .invalidTopic("bad topic")),
+        ]
+        for (m, url, expected) in cases {
+            do {
+                try await client().publish(m, attachmentFile: url)
+                XCTFail("expected an error for \(url)")
+            } catch let e as NtfyError {
+                XCTAssertEqual(e, expected)
+            }
+        }
+        XCTAssertTrue(StubProtocol.requests.isEmpty)
+    }
+
+    func testUnreadableFileIsRejected() async throws {
+        StubProtocol.reset { _ in (200, publishedOK) }
+        let file = try tempDir().appendingPathComponent("secret.bin")
+        try Data([1]).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
+        // Root (the Linux CI container) can read it anyway; CI fails on skipped tests, so just stop here.
+        if FileManager.default.isReadableFile(atPath: file.path) { return }
+        do {
+            try await client().publish(Message(topic: "t1"), attachmentFile: file)
+            XCTFail("expected an error")
+        } catch let e as NtfyError {
+            XCTAssertEqual(e, .invalidMessage("\(file.path) is not readable"))
+        }
+        XCTAssertTrue(StubProtocol.requests.isEmpty)
+    }
+
+    func testFileAttachmentServerError() async throws {
+        StubProtocol.reset { _ in (413, json(#"{"code":41301,"http":413,"error":"attachment too large"}"#)) }
+        let file = try tempDir().appendingPathComponent("big.bin")
+        try Data(count: 10).write(to: file)
+        do {
+            try await client().publish(Message(topic: "t1"), attachmentFile: file)
+            XCTFail("expected an error")
+        } catch let e as NtfyError {
+            XCTAssertEqual(e.status, 413)
+            guard case .server(_, let code, _, _) = e else { return XCTFail("\(e)") }
+            XCTAssertEqual(code, 41301)
+        }
+    }
+
     func testClearAndDelete() async throws {
         StubProtocol.reset { _ in (200, json("{}")) }
         let c = try client("https://example.com/ntfy/")

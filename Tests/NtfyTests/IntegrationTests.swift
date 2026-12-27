@@ -159,6 +159,24 @@ final class IntegrationTests: XCTestCase {
         XCTAssertEqual(data, bytes)
     }
 
+    func testFileAttachmentUploadAndDownload() async throws {
+        let c = try client()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ntfy-it-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bytes = Data((0..<(2 * 1024 * 1024 + 7)).map { UInt8(truncatingIfNeeded: $0 &* 13 &+ $0 >> 9) })
+        let file = dir.appendingPathComponent("clip.bin")
+        try bytes.write(to: file)
+        let sent = try await c.publish(Message(topic: topic(), message: "Clip ✓"), attachmentFile: file)
+        XCTAssertEqual(sent.message, "Clip ✓")
+        let a = try XCTUnwrap(sent.attachment)
+        XCTAssertEqual(a.name, "clip.bin")
+        XCTAssertEqual(a.size, Int64(bytes.count))
+        let (data, response) = try await download(try XCTUnwrap(a.url))
+        XCTAssertEqual(response, 200)
+        XCTAssertEqual(data, bytes)
+    }
+
     func testTextAttachmentWithoutFilenameStaysAFile() async throws {
         let c = try client()
         let sent = try await c.publish(Message(topic: topic(), message: "see file"), attachment: Data("short log line".utf8))

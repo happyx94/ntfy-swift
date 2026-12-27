@@ -19,6 +19,10 @@ import Foundation
 public final class CredentialStrippingRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
     public static let credentialHeaders = ["Authorization", "Proxy-Authorization", "Cookie"]
 
+    /// `taskDescription` of the upload tasks ``NtfyClient/publish(_:attachmentFile:filename:)`` starts; this
+    /// delegate doesn't follow redirects for them.
+    static let fileUploadMarker = "ntfy-swift.file-upload"
+
     /// Every header name removed on a cross-origin redirect.
     public let sensitiveHeaders: [String]
 
@@ -31,6 +35,9 @@ public final class CredentialStrippingRedirectDelegate: NSObject, URLSessionTask
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
+        // Not every Foundation sends the file again after a redirect (swift-corelibs-foundation drops the body), so
+        // file uploads stop at the redirect instead of arriving empty.
+        if task.taskDescription == Self.fileUploadMarker { return completionHandler(nil) }
         completionHandler(
             redirected(request, original: task.originalRequest?.url ?? response.url, previous: task.currentRequest))
     }

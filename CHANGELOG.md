@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- `publish(_:attachmentFile:filename:)` uploads a file from disk as the attachment. `URLSession` streams it from
+  the file, so big clips or archives don't have to fit in memory. The file's own name is used unless you pass one.
+  A missing file, a directory or a non-file URL is rejected before anything is sent. The client's own session
+  doesn't follow redirects for these uploads (Linux Foundation drops the body on a redirect); you get an error
+  naming the new location instead.
+
 ## 0.3.0
 
 - Message templating: `publish(_:template:json:)` sends a JSON payload (`Data` or `String`, or any `Encodable`

@@ -1,9 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
+- Reserved topics: `reserveTopic(_:everyone:)` reserves a topic or changes what everyone else may do on it, and
+  `removeReservation(_:deleteMessages:)` gives it back, optionally deleting its cached messages.
+  `Account.Reservation.access` reads the access as a typed value.
+- `changePassword(current:new:)`. The server checks the current password even on a token login. Like the token
+  calls, it doesn't follow redirects, because the body carries both passwords.
+- `updateSettings(_:)` stores web app settings (language, date and time format, notification sound, minimum
+  priority, delete after) with the account, and `Account.settings` reads them back. Only fields you set are sent.
+- `Account.init` takes a new `settings:` argument with a default, so existing calls compile as before.
 - CI runs the tests on an Android emulator (x86_64, API 28, Swift 6.4.4), including the local
   test server cases. Before, Android was build only.
+- The Android test build treats warnings as errors too.
 
 ## 0.5.0
 

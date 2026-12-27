@@ -37,4 +37,11 @@
 - ``createAccessToken(label:expires:)``
 - ``updateAccessToken(_:label:expires:)``
 - ``deleteAccessToken(_:)``
+- ``changePassword(current:new:)``
+- ``updateSettings(_:)``
 - ``serverConfig()``
+
+### Reserved topics
+
+- ``reserveTopic(_:everyone:)``
+- ``removeReservation(_:deleteMessages:)``

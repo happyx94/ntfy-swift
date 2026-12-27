@@ -24,9 +24,9 @@ public final class CredentialStrippingRedirectDelegate: NSObject, URLSessionTask
     /// delegate doesn't follow redirects for them.
     static let fileUploadMarker = "ntfy-swift.file-upload"
 
-    /// `taskDescription` of the access token calls (create, update, delete). Their request and response bodies
-    /// carry token values, and a 307 or 308 would send the body on to the new address, so this delegate doesn't
-    /// follow redirects for them.
+    /// `taskDescription` of the access token calls (create, update, delete) and the password change. Their bodies
+    /// carry token values or passwords, and a 307 or 308 would send the body on to the new address, so this
+    /// delegate doesn't follow redirects for them.
     static let noRedirectMarker = "ntfy-swift.no-redirect"
 
     /// Every header name removed on a cross-origin redirect.

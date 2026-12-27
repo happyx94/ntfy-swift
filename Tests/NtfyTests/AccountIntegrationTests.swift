@@ -142,6 +142,7 @@ final class AccountIntegrationTests: XCTestCase {
         let s = try settings()
         let cfg = try await client(s, .none).serverConfig()
         XCTAssertFalse(cfg.requireLogin)
+        XCTAssertTrue(cfg.enableReservations, "start_ntfy.sh turns reservations on")
         XCTAssertFalse(cfg.disallowedTopics.isEmpty)
     }
 }

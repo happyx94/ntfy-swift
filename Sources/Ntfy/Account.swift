@@ -136,8 +136,8 @@ struct TokenRequest: Encodable {
 
 /// An ntfy account as the server reports it in ``NtfyClient/account()``.
 ///
-/// Only the parts useful outside the web app are modelled: identity, tier, limits, usage, reserved topics and
-/// tokens. Fields the server leaves out come back as 0, false, nil or empty.
+/// Only the parts useful outside the web app are modelled: identity, tier, limits, usage, reserved topics,
+/// tokens and the stored web app settings. Fields the server leaves out come back as 0, false, nil or empty.
 public struct Account: Sendable, Equatable, Decodable {
     /// The user's role on the server.
     public enum Role: Sendable, Hashable {
@@ -302,7 +302,7 @@ public struct Account: Sendable, Equatable, Decodable {
     public struct Reservation: Sendable, Equatable, Decodable {
         public var topic: String
         /// What everyone else may do on it, as the server names it: `read-write`, `read-only`, `write-only` or
-        /// `deny-all`.
+        /// `deny-all`. ``access`` has it as a typed value.
         public var everyone: String
 
         public init(topic: String, everyone: String) {
@@ -322,6 +322,8 @@ public struct Account: Sendable, Equatable, Decodable {
     public var reservations: [Reservation]
     /// The user's access tokens, including the secret values. Empty for anonymous users.
     public var tokens: [AccessToken]
+    /// Web app settings stored with the account. All nil for anonymous users and users who never changed them.
+    public var settings: AccountSettings
 
     /// True when the client isn't logged in.
     public var isAnonymous: Bool { role == .anonymous }
@@ -332,7 +334,8 @@ public struct Account: Sendable, Equatable, Decodable {
 
     public init(
         username: String, role: Role, provisioned: Bool = false, tier: Tier? = nil, limits: Limits? = nil,
-        stats: Stats? = nil, reservations: [Reservation] = [], tokens: [AccessToken] = []
+        stats: Stats? = nil, reservations: [Reservation] = [], tokens: [AccessToken] = [],
+        settings: AccountSettings = AccountSettings()
     ) {
         self.username = username
         self.role = role
@@ -342,6 +345,7 @@ public struct Account: Sendable, Equatable, Decodable {
         self.stats = stats
         self.reservations = reservations
         self.tokens = tokens
+        self.settings = settings
     }
 
     public init(from decoder: any Decoder) throws {
@@ -354,6 +358,8 @@ public struct Account: Sendable, Equatable, Decodable {
         stats = try c.decodeIfPresent(Stats.self, forKey: .stats)
         reservations = try c.decodeIfPresent([Reservation].self, forKey: .reservations) ?? []
         tokens = try c.decodeIfPresent([AccessToken].self, forKey: .tokens) ?? []
+        // The settings sit at the top level of the account object.
+        settings = try AccountSettings(from: decoder)
     }
 }
 

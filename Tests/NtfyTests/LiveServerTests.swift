@@ -75,6 +75,13 @@ final class LiveServerTests: XCTestCase {
                     XCTAssertTrue(why.contains("/v1/account/token"), why)
                 }
             }
+            do {
+                try await c.changePassword(current: "old", new: "new")
+                XCTFail("\(prefix) password: expected an error")
+            } catch NtfyError.invalidResponse(let why) {
+                XCTAssertTrue(why.contains("307"), why)
+                XCTAssertTrue(why.contains("/v1/account/password"), why)
+            }
         }
     }
 

@@ -8,7 +8,7 @@ import XCTest
 @testable import Ntfy
 
 /// In-process fake server. Tests set a handler; every request is recorded.
-final class StubProtocol: URLProtocol, @unchecked Sendable {
+final class StubProtocol: URLProtocol {
     struct Recorded: Sendable {
         var method: String
         var url: URL
@@ -88,3 +88,8 @@ let publishedOK = json(#"{"id":"abc123","time":1700000000,"expires":1700043200,"
 func object(_ data: Data) -> [String: Any] {
     (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
 }
+
+// URLProtocol is marked not Sendable on Android, so claiming it there only earns a warning.
+#if !os(Android)
+    extension StubProtocol: @unchecked Sendable {}
+#endif

@@ -16,6 +16,7 @@ NTFY_LISTEN_HTTP="127.0.0.1:$PORT" \
 NTFY_CACHE_FILE="$DIR/cache.db" \
 NTFY_ATTACHMENT_CACHE_DIR="$DIR/attachments" \
 NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS="127.0.0.1" \
+NTFY_ENABLE_RESERVATIONS=true \
   nohup "$NTFY" serve > "$DIR/server.log" 2>&1 &
 
 for i in $(seq 1 30); do
@@ -32,6 +33,14 @@ NTFY_PASSWORD="$PASS" "$NTFY" user add tester > /dev/null
 TOKEN="$("$NTFY" token add tester | grep -o 'tk_[A-Za-z0-9]*' | head -n1)"
 test -n "$TOKEN"
 
+# A user on a tier that allows reservations, and one whose password the tests change.
+"$NTFY" tier add --name=Member --reservation-limit=2 member > /dev/null
+MEMBER_PASS="pw-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+NTFY_PASSWORD="$MEMBER_PASS" "$NTFY" user add member > /dev/null
+"$NTFY" user change-tier member member > /dev/null
+PW_PASS="pw-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+NTFY_PASSWORD="$PW_PASS" "$NTFY" user add pwchange > /dev/null
+
 cat > "$OUT" <<EOF
 NTFY_URL=http://127.0.0.1:$PORT
 NTFY_REQUIRED=1
@@ -40,5 +49,9 @@ NTFY_USER=tester
 NTFY_PASS=$PASS
 NTFY_TOKEN=$TOKEN
 NTFY_LOG=$DIR/server.log
+NTFY_MEMBER_USER=member
+NTFY_MEMBER_PASS=$MEMBER_PASS
+NTFY_PW_USER=pwchange
+NTFY_PW_PASS=$PW_PASS
 EOF
 echo "ntfy up on $PORT ($DIR)"

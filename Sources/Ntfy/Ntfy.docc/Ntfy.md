@@ -46,6 +46,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 
 - ``Account``
 - ``AccessToken``
+- ``AccountSettings``
 - ``ServerConfig``
 
 ### Errors and redirects

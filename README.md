@@ -12,7 +12,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 ## Install
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.5.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.6.0"),
 ```
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
@@ -158,6 +158,22 @@ try await admin.deleteAccessToken(t.token)
 since their bodies carry token values. `serverConfig()` tells you whether the server has logins, sign-up, reservations, e-mail or calls turned
 on.
 
+Reserve a topic so only you can publish to it, change your password, or store web app settings:
+
+```swift
+try await admin.reserveTopic("backups", everyone: .readOnly)   // calling it again changes the access
+// later, to give it back:
+try await admin.removeReservation("backups", deleteMessages: true)
+
+try await admin.updateSettings(AccountSettings(notification: .init(minPriority: 3)))
+let newPassword = "a long new password"
+try await admin.changePassword(current: password, new: newPassword)   // admin's .basic login is stale after this
+```
+
+Reserving needs a user with a tier that allows reservations, or an admin, and the server has to have
+`enable-reservations` on for `account()` to list them. `changePassword` checks the current password even on a
+token login and doesn't follow redirects. Empty strings clear the text settings.
+
 ## Auth and redirects
 
 `.token("tk_...")` sends `Authorization: Bearer`, `.basic(username:password:)` sends Basic auth (use HTTPS).
@@ -165,7 +181,7 @@ Extra headers, such as a reverse proxy's access header, go in `headers:`.
 
 The client's own session drops `Authorization`, `Cookie`, `X-Token` and your extra headers when a redirect leads
 to another host or port, or from https down to http. An http to https upgrade on the same host keeps them. If you pass your own `URLSession`, give it a `CredentialStrippingRedirectDelegate` to keep
-that.
+that. Without one, your session also follows redirects on the token and password calls, bodies included.
 
 ## Errors
 

@@ -191,6 +191,22 @@ public final class NtfyClient: Sendable {
         return try await event(from: send(req, fromFile: fileURL))
     }
 
+    /// Publish a UnifiedPush message (`X-UnifiedPush: 1`): the body is sent as is, never trimmed or turned into an
+    /// attachment, and Firebase is skipped. The server stores UTF-8 bodies as text and anything else base64
+    /// encoded; ``Event/messageData`` gives the original bytes back either way. Only the first message-limit bytes
+    /// (4096 by default) are kept, and an empty body is rejected before anything is sent. For app servers pushing to
+    /// a UnifiedPush endpoint on ntfy. On servers with subscriber-based rate limiting (like ntfy.sh) the topic needs
+    /// a subscriber first; otherwise the server answers 507, or 410 for an abandoned topic.
+    @discardableResult
+    public func publishUnifiedPush(topic: String, body: Data) async throws -> Event {
+        try checkName(topic)
+        guard !body.isEmpty else { throw NtfyError.invalidMessage("UnifiedPush body is empty") }
+        var req = request("POST", [topic], body: body)
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.setValue("1", forHTTPHeaderField: "X-UnifiedPush")
+        return try await event(from: send(req))
+    }
+
     /// Mark the notifications in a sequence as read and dismiss them (`message_clear`).
     public func clear(topic: String, sequenceID: String) async throws {
         try checkName(topic)
@@ -218,11 +234,21 @@ public final class NtfyClient: Sendable {
     public func poll(
         topics: [String], since: Since? = nil, scheduled: Bool = false, filter: Filter = Filter()
     ) async throws -> [Event] {
+        try await pollResult(topics: topics, since: since, scheduled: scheduled, filter: filter).events
+    }
+
+    /// Like ``poll(topics:since:scheduled:filter:)``, and also says whether the server cut the replay short because
+    /// the topic's cache was over its size cap.
+    public func pollResult(
+        topics: [String], since: Since? = nil, scheduled: Bool = false, filter: Filter = Filter()
+    ) async throws -> PollResult {
         var q = try subscribeQuery(topics: topics, since: since, filter: filter)
         q.insert(URLQueryItem(name: "poll", value: "1"), at: 0)
         if scheduled { q.append(URLQueryItem(name: "scheduled", value: "1")) }
-        let data = try await send(request("GET", [topics.joined(separator: ","), "json"], query: q))
-        return try Self.events(in: data).filter { $0.event != .keepalive && $0.event != .open }
+        let req = request("GET", [topics.joined(separator: ","), "json"], query: q)
+        let (data, response) = try await sendForResponse(req)
+        let events = try Self.events(in: data).filter { $0.event != .keepalive && $0.event != .open }
+        return PollResult(events: events, truncated: response.value(forHTTPHeaderField: "X-Messages-Truncated") == "1")
     }
 
     /// Like ``poll(topics:since:scheduled:filter:)`` for one topic.
@@ -306,6 +332,12 @@ public final class NtfyClient: Sendable {
     }
 
     func send(_ request: URLRequest, fromFile file: URL? = nil, followRedirects: Bool = true) async throws -> Data {
+        try await sendForResponse(request, fromFile: file, followRedirects: followRedirects).0
+    }
+
+    func sendForResponse(
+        _ request: URLRequest, fromFile file: URL? = nil, followRedirects: Bool = true
+    ) async throws -> (Data, HTTPURLResponse) {
         let (data, response): (Data, HTTPURLResponse)
         if let file {
             (data, response) = try await session.upload(request, fromFile: file)
@@ -327,7 +359,7 @@ public final class NtfyClient: Sendable {
         guard (200..<300).contains(response.statusCode) else {
             throw NtfyError.from(status: response.statusCode, body: data)
         }
-        return data
+        return (data, response)
     }
 
     func event(from data: Data) throws -> Event {

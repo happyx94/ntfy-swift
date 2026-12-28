@@ -113,16 +113,29 @@ public struct Event: Sendable, Equatable, Codable {
     public var attachment: Attachment?
     /// `text/markdown` when the message was published as Markdown.
     public var contentType: String?
+    /// `base64` when `message` holds base64 of a binary body (UnifiedPush), otherwise nil.
+    public var encoding: String?
+    /// On a `poll_request` event, the id of the message the client should fetch (iOS instant notifications).
+    public var pollID: String?
 
     /// True for `message` events.
     public var isMessage: Bool { event == .message }
     /// True if the message was published as Markdown.
     public var isMarkdown: Bool { contentType?.lowercased().hasPrefix("text/markdown") == true }
+    /// The message body as bytes: base64-decoded when ``encoding`` is `base64`, otherwise its UTF-8. Nil without a
+    /// body or when the base64 doesn't decode.
+    public var messageData: Data? {
+        guard let message else { return nil }
+        if encoding?.lowercased() == "base64" { return Data(base64Encoded: message) }
+        return Data(message.utf8)
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, time, expires, event, topic, message, title, tags, priority, click, icon, actions, attachment
         case sequenceID = "sequence_id"
         case contentType = "content_type"
+        case encoding
+        case pollID = "poll_id"
     }
 
     /// Builds an event by hand, for tests and previews. `time` and `expires` are cut to whole seconds, as on the
@@ -131,7 +144,7 @@ public struct Event: Sendable, Equatable, Codable {
         id: String, time: Date, expires: Date? = nil, event: EventType = .message, topic: String,
         sequenceID: String? = nil, message: String? = nil, title: String? = nil, tags: [String] = [],
         priority: Priority? = nil, click: URL? = nil, icon: URL? = nil, actions: [Action] = [],
-        attachment: Attachment? = nil, contentType: String? = nil
+        attachment: Attachment? = nil, contentType: String? = nil, encoding: String? = nil, pollID: String? = nil
     ) {
         self.id = id
         self.time = wholeSeconds(time)
@@ -148,6 +161,8 @@ public struct Event: Sendable, Equatable, Codable {
         self.actions = actions
         self.attachment = attachment
         self.contentType = contentType
+        self.encoding = encoding
+        self.pollID = pollID
     }
 
     /// Writes the same JSON shape the server sends. Empty and missing fields are left out.
@@ -168,6 +183,8 @@ public struct Event: Sendable, Equatable, Codable {
         if !actions.isEmpty { try c.encode(actions, forKey: .actions) }
         try c.encodeIfPresent(attachment, forKey: .attachment)
         try c.encodeIfPresent(contentType, forKey: .contentType)
+        try c.encodeIfPresent(encoding, forKey: .encoding)
+        try c.encodeIfPresent(pollID, forKey: .pollID)
     }
 
     public init(from decoder: Decoder) throws {
@@ -189,6 +206,8 @@ public struct Event: Sendable, Equatable, Codable {
         actions = opt([Action].self, .actions) ?? []
         attachment = opt(Attachment.self, .attachment)
         contentType = opt(String.self, .contentType)
+        encoding = opt(String.self, .encoding)
+        pollID = opt(String.self, .pollID)
     }
 }
 

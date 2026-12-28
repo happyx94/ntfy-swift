@@ -41,6 +41,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 - ``Since``
 - ``Filter``
 - ``SubscribeOptions``
+- ``PollResult``
 
 ### Account and tokens
 
@@ -48,6 +49,13 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 - ``AccessToken``
 - ``AccountSettings``
 - ``ServerConfig``
+
+### Server status
+
+- ``ServerHealth``
+- ``ServerReadiness``
+- ``ServerStats``
+- ``ServerVersion``
 
 ### Errors and redirects
 

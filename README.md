@@ -119,6 +119,14 @@ let recent = try await home.poll(topics: ["backups"], since: .duration(3600))
 let urgent = try await home.poll(topics: ["backups"], filter: Filter(priorities: [.high, .max]))
 ```
 
+ntfy 2.28 and newer caps a replay at 10 MB per topic and keeps the newest messages. `pollResult` tells you when that
+happened:
+
+```swift
+let page = try await home.pollResult(topics: ["backups"])
+if page.truncated { print("older messages were left out") }
+```
+
 ## Storing events
 
 `Event` is `Codable` and encodes in the server's JSON format (the fields this library models), so you can keep
@@ -173,6 +181,25 @@ try await admin.changePassword(current: password, new: newPassword)   // admin's
 Reserving needs a user with a tier that allows reservations, or an admin, and the server has to have
 `enable-reservations` on for `account()` to list them. `changePassword` checks the current password even on a
 token login and doesn't follow redirects. Empty strings clear the text settings.
+
+## Server status
+
+```swift
+let health = try await home.health()        // GET /v1/health, healthy: false on a 503
+let ready = try await home.readiness()      // GET /v1/ready (ntfy 2.31+), for load balancers
+let stats = try await home.stats()          // messages published since start, messages per second
+let version = try await admin.serverVersion()   // needs an admin login
+```
+
+## UnifiedPush
+
+An app server pushing to a UnifiedPush endpoint on ntfy can send raw bytes. The body is never trimmed or turned into
+an attachment, and binary bodies come back base64 encoded, which `Event.messageData` undoes:
+
+```swift
+let sent = try await home.publishUnifiedPush(topic: "upAbC123xyz456", body: encryptedPayload)
+let bytes = sent.messageData
+```
 
 ## Auth and redirects
 

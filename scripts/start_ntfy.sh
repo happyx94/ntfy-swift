@@ -40,6 +40,9 @@ NTFY_PASSWORD="$MEMBER_PASS" "$NTFY" user add member > /dev/null
 "$NTFY" user change-tier member member > /dev/null
 PW_PASS="pw-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 NTFY_PASSWORD="$PW_PASS" "$NTFY" user add pwchange > /dev/null
+# An admin, for the admin-only server calls.
+ADMIN_PASS="pw-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+NTFY_PASSWORD="$ADMIN_PASS" "$NTFY" user add --role=admin admin > /dev/null
 
 cat > "$OUT" <<EOF
 NTFY_URL=http://127.0.0.1:$PORT
@@ -53,5 +56,7 @@ NTFY_MEMBER_USER=member
 NTFY_MEMBER_PASS=$MEMBER_PASS
 NTFY_PW_USER=pwchange
 NTFY_PW_PASS=$PW_PASS
+NTFY_ADMIN_USER=admin
+NTFY_ADMIN_PASS=$ADMIN_PASS
 EOF
 echo "ntfy up on $PORT ($DIR)"

@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
+- Server status: `health()` (`GET /v1/health`) and `readiness()` (`GET /v1/ready`, ntfy 2.31+) return what the
+  server says, and a 503 with the server's JSON comes back as `healthy == false` or `ready == false` instead of an
+  error. `stats()` reads `GET /v1/stats`, and `serverVersion()` reads the admin-only `GET /v1/version`.
+- `pollResult(topics:since:scheduled:filter:)` also returns `truncated`, set when the server cut a replay short with
+  `X-Messages-Truncated: 1` (ntfy 2.28+ caps replays at 10 MB per topic). `poll` is unchanged and now uses it.
+- `publishUnifiedPush(topic:body:)` sends raw bytes with `X-UnifiedPush: 1`, for app servers pushing to a
+  UnifiedPush endpoint. Binary bodies come back base64 encoded.
+- `Event` reads `encoding` and `poll_id`, and `Event.messageData` gives a message body back as bytes,
+  base64-decoded when `encoding` is `base64`. Both fields are kept when an event is encoded again.
+- The CI test server has an admin user, and new integration tests run all of this against a real ntfy server.
 - The Android emulator tests moved out of CI into their own workflow that runs on release tags and
   by hand, and the emulator boot is retried up to three times. CI still builds the library and the
   tests for Android on every push and PR.

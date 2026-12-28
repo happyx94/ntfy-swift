@@ -20,6 +20,7 @@
 - ``publish(_:template:json:)-9upeh``
 - ``publish(_:template:json:)-41us6``
 - ``publish(_:template:payload:encoder:)``
+- ``publishUnifiedPush(topic:body:)``
 - ``PublishMode``
 - ``clear(topic:sequenceID:)``
 - ``delete(topic:sequenceID:)``
@@ -29,6 +30,7 @@
 - ``subscribe(topics:since:filter:options:)``
 - ``subscribe(topic:since:)``
 - ``poll(topics:since:scheduled:filter:)``
+- ``pollResult(topics:since:scheduled:filter:)``
 - ``poll(topic:since:)``
 
 ### Account and tokens
@@ -45,3 +47,10 @@
 
 - ``reserveTopic(_:everyone:)``
 - ``removeReservation(_:deleteMessages:)``
+
+### Server status
+
+- ``health()``
+- ``readiness()``
+- ``stats()``
+- ``serverVersion()``

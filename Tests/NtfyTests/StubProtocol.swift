@@ -30,8 +30,12 @@ final class StubProtocol: URLProtocol {
 
     static let state = Locked<(handler: Handler?, requests: [Recorded])>((nil, []))
 
+    /// Headers added to every response until the next ``reset(_:)``.
+    static let responseHeaders = Locked<[String: String]>([:])
+
     static func reset(_ handler: @escaping Handler) {
         state.withLock { $0 = (handler, []) }
+        responseHeaders.withLock { $0 = [:] }
     }
 
     static var requests: [Recorded] { state.withLock { $0.requests } }
@@ -58,7 +62,7 @@ final class StubProtocol: URLProtocol {
             return s.handler
         }
         let (status, body) = handler?(recorded) ?? (404, Data())
-        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: [:])!
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: Self.responseHeaders.withLock { $0 })!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)

@@ -78,15 +78,16 @@ public final class NtfyClient: Sendable {
         baseURL: URL = URL(string: "https://ntfy.sh")!, auth: Auth = .none, headers: [String: String] = [:],
         session: URLSession? = nil
     ) throws {
+        // Errors here never repeat the URL, since it may hold a password or an auth token.
         let c = URLComponents(url: baseURL, resolvingAgainstBaseURL: true)
         guard ["http", "https"].contains(c?.scheme?.lowercased() ?? ""), c?.host?.isEmpty == false else {
-            throw NtfyError.invalidBaseURL("\(baseURL.absoluteString) is not an http or https URL")
+            throw NtfyError.invalidBaseURL("not an http or https URL")
         }
         guard c?.user == nil, c?.password == nil else {
             throw NtfyError.invalidBaseURL("the URL must not contain a user or password; use auth: .basic")
         }
         guard c?.query == nil, c?.fragment == nil else {
-            throw NtfyError.invalidBaseURL("\(baseURL.absoluteString) must not have a query or fragment")
+            throw NtfyError.invalidBaseURL("the URL must not have a query or fragment")
         }
         func clean(_ v: String) -> Bool { !v.unicodeScalars.contains { $0 == "\r" || $0 == "\n" || $0 == "\0" } }
         switch auth {

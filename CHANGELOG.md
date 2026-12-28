@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- `NtfyError.invalidBaseURL` no longer repeats the URL. A base URL with `?auth=...` or a password in it ended up in
+  the error message.
+
 ## 0.7.1
 
 - Redirects with a relative `Location` now resolve against the URL that sent them. On Linux and Android,

@@ -14,6 +14,15 @@ final class ClientTests: XCTestCase {
         try NtfyClient(baseURL: URL(string: base)!, auth: auth, headers: headers, session: StubProtocol.session())
     }
 
+    func testBaseURLErrorsNeverRepeatTheURL() {
+        for bad in ["https://ntfy.example.com/?auth=hunter2", "ftp://u:hunter2@ntfy.example.com", "nvr:hunter2@ntfy", "https://ntfy.example.com/#hunter2"] {
+            XCTAssertThrowsError(try NtfyClient(baseURL: URL(string: bad)!), bad) { error in
+                XCTAssertFalse(String(describing: error).contains("hunter2"), "\(bad): \(error)")
+                XCTAssertFalse(error.localizedDescription.contains("hunter2"), "\(bad): \(error.localizedDescription)")
+            }
+        }
+    }
+
     func testPublishJSON() async throws {
         StubProtocol.reset { _ in (200, publishedOK) }
         var m = Message(topic: "t1", message: "Disk low", title: "nas", priority: .high, tags: ["warning", "cd"])

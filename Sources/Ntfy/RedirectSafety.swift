@@ -46,8 +46,11 @@ public final class CredentialStrippingRedirectDelegate: NSObject, URLSessionTask
         if task.taskDescription == Self.fileUploadMarker || task.taskDescription == Self.noRedirectMarker {
             return completionHandler(nil)
         }
-        var request = request
-        if let fixed = Self.resolvedRedirectURL(response), fixed != request.url { request.url = fixed }
+        #if canImport(FoundationNetworking)
+            var request = request
+            // Apple platforms already resolve it this way, so leave their request alone.
+            if let fixed = Self.resolvedRedirectURL(response), fixed != request.url { request.url = fixed }
+        #endif
         completionHandler(
             redirected(request, original: task.originalRequest?.url ?? response.url, previous: task.currentRequest))
     }

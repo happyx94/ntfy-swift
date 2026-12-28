@@ -46,8 +46,20 @@ public final class CredentialStrippingRedirectDelegate: NSObject, URLSessionTask
         if task.taskDescription == Self.fileUploadMarker || task.taskDescription == Self.noRedirectMarker {
             return completionHandler(nil)
         }
+        var request = request
+        if let fixed = Self.resolvedRedirectURL(response), fixed != request.url { request.url = fixed }
         completionHandler(
             redirected(request, original: task.originalRequest?.url ?? response.url, previous: task.currentRequest))
+    }
+
+    /// The target of a relative `Location`, resolved against the URL that sent the redirect as RFC 3986 says.
+    /// swift-corelibs-foundation (Linux, Android) resolves it against the server root instead, which breaks a
+    /// server behind a path prefix. Nil for a missing or absolute `Location`, which every platform gets right.
+    static func resolvedRedirectURL(_ response: HTTPURLResponse) -> URL? {
+        guard let location = response.value(forHTTPHeaderField: "Location"), !location.isEmpty, let base = response.url,
+            let reference = URL(string: location), reference.scheme == nil
+        else { return nil }
+        return URL(string: location, relativeTo: base)?.absoluteURL
     }
 
     /// The request to follow when `previous` (first sent to `original`) is redirected to `request.url`. On a

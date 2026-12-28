@@ -143,6 +143,23 @@ final class LiveServerTests: XCTestCase {
         XCTAssertEqual(h["x-proxy-key"], "k")
     }
 
+    func testRelativeRedirectBehindPathPrefix() async throws {
+        // A relative Location resolves against the request URL, not the server root (Linux and Android used to
+        // send this to /json2).
+        let h = try await echoed("/sub")
+        XCTAssertEqual(h["x-path"], "/sub/t1/json2")
+        XCTAssertEqual(h["x-proxy-key"], "k")
+        XCTAssertNotNil(h["authorization"])
+
+        let c = try NtfyClient(baseURL: URL(string: try server() + "/sub")!)
+        var body: String?
+        for try await e in c.subscribe(topics: ["t2"], options: SubscribeOptions(reconnect: false)) where e.isMessage {
+            body = e.message
+        }
+        let s = try JSONDecoder().decode([String: String].self, from: Data(try XCTUnwrap(body).utf8))
+        XCTAssertEqual(s["x-path"], "/sub/t2/json2")
+    }
+
     func testStreamDeliversLinesAsTheyArrive() async throws {
         let c = try NtfyClient(baseURL: URL(string: try server() + "/stream/live")!)
         let start = Date()

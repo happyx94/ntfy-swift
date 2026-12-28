@@ -8,6 +8,7 @@ On port A:
   /cross/<topic>/json       302 to port B (another origin)
   /cross-host/<topic>/json  302 to localhost on port B
   /same/<topic>/json        302 to /echo/... on A
+  /sub/<topic>/json         302 to the relative "json2", which is /sub/<topic>/json2 (a server behind a path prefix)
   /stream/<case>/<topic>/json   fake subscription (live, drop, split, idle, auth, garbage)
 PUT /upload/<topic> on either port answers with one message event whose body is JSON with the upload's size,
 CRC-32 and the request headers. PUT /cross-upload/<topic> (307 to port B) and /same-upload/<topic> (307 on A)
@@ -52,6 +53,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect(f"http://localhost:{PORT_B}/echo/{rest}")
         if parts[0] == "same":
             return self.redirect(f"/echo/{rest}")
+        if parts[0] == "sub" and len(parts) == 3 and parts[2] == "json":
+            return self.redirect("json2")
+        if parts[0] == "sub" and len(parts) == 3 and parts[2] == "json2":
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            headers["x-path"] = url.path
+            return self.send(200, event("echo", "message", parts[1], message=json.dumps(headers)))
         if parts[0] == "echo":
             headers = {k.lower(): v for k, v in self.headers.items()}
             headers["x-served-by"] = "a" if self.server.server_address[1] == PORT_A else "b"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1
+
+- Redirects with a relative `Location` now resolve against the URL that sent them. On Linux and Android,
+  Foundation resolved them against the server root, so a server behind a path prefix (say `/ntfy`) that answered
+  `Location: next` sent the client to `/next` instead of `/ntfy/.../next`. Absolute locations are left to the system.
+  Apple platforms already did this right. Covers `subscribe` too.
+- New live server test for a relative redirect behind a prefix.
+
 ## 0.7.0
 
 - Server status: `health()` (`GET /v1/health`) and `readiness()` (`GET /v1/ready`, ntfy 2.31+) return what the

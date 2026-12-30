@@ -359,7 +359,8 @@ public struct Account: Sendable, Equatable, Decodable {
     /// Verified phone numbers for call notifications. Only listed by servers with calls set up.
     public var phoneNumbers: [String]
     /// When the user last accepted the server's terms of service, at sign-up or through
-    /// ``NtfyClient/acceptTerms()``. Nil if they never did or the server doesn't report it (before ntfy 2.41).
+    /// ``NtfyClient/acceptTerms()``. Nil if they never did or the server doesn't report it. Servers report it from
+    /// ntfy 2.41, but 2.39 and 2.40 already stored it at sign-up, so after an upgrade those accounts show that time.
     public var termsAccepted: Date?
 
     /// True when the client isn't logged in.

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.0
+
+- Sign-up: `signUp(username:password:email:acceptTerms:)` creates an account (`POST /v1/account`). Anonymous
+  clients need the server's `enable-signup`; an admin can create users either way. `acceptTerms` is for servers with
+  `terms-url` set (ntfy 2.39+), which reject a sign-up without it. The optional e-mail starts verification on servers
+  with e-mail set up. Doesn't follow redirects, since the body carries the password.
+- `deleteAccount(password:)` deletes the logged-in account (`DELETE /v1/account`). The server asks for the password
+  even on a token login, and the password and tokens stop working right away.
+- Synced subscriptions, the topic list the web app and Android app share across devices:
+  `addSyncedSubscription(topic:baseURL:displayName:)`, `renameSyncedSubscription(topic:baseURL:displayName:)` and
+  `removeSyncedSubscription(topic:baseURL:)`. `baseURL` defaults to the client's server; one passed in must not
+  carry a user, password, query or fragment, since it syncs to every device.
+- `Account` reads `syncedSubscriptions`, `syncTopic`, `emails` (with primary and pending flags) and `phoneNumbers`.
+- `ServerConfig` reads `termsURL`, `privacyURL`, `legalNoticeURL`, `enableResetPassword` and `billingContact`.
+- The CI ntfy server is now 2.40.0, with sign-up and a terms URL turned on, and new integration tests cover sign-up,
+  terms, account deletion and the synced list against it.
+
 ## 0.7.2
 
 - `NtfyError.invalidBaseURL` no longer repeats the URL. A base URL with `?auth=...` or a password in it ended up in

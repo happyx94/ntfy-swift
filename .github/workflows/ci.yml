@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NTFY_VERSION: 2.39.0
+  NTFY_VERSION: 2.40.0
 
 jobs:
   linux:
@@ -79,7 +79,11 @@ jobs:
                    AccountChangesIntegrationTests.testReservationLifecycle AccountChangesIntegrationTests.testReservationRules \
                    AccountChangesIntegrationTests.testChangePassword AccountChangesIntegrationTests.testSettingsRoundTrip \
                    ServerIntegrationTests.testHealthAndReadiness ServerIntegrationTests.testStatsCountPublishedMessages \
-                   ServerIntegrationTests.testServerVersionNeedsAdmin ServerIntegrationTests.testUnifiedPushBinaryAndTextRoundTrip; do
+                   ServerIntegrationTests.testServerVersionNeedsAdmin ServerIntegrationTests.testUnifiedPushBinaryAndTextRoundTrip \
+                   AccountLifecycleIntegrationTests.testConfigShowsSignUpAndTerms \
+                   AccountLifecycleIntegrationTests.testSignUpNeedsTheTermsThenDeleteAccount \
+                   AccountLifecycleIntegrationTests.testAdminCreatesUserWithoutTerms \
+                   AccountLifecycleIntegrationTests.testSyncedSubscriptionLifecycle; do
             grep -q "Test Case '$t' passed" test.log || { echo "missing pass: $t"; exit 1; }
           done
       - name: ntfy log

@@ -48,6 +48,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 - ``Account``
 - ``AccessToken``
 - ``AccountSettings``
+- ``SyncedSubscription``
 - ``ServerConfig``
 
 ### Server status

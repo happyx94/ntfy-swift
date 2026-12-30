@@ -102,7 +102,7 @@ extension NtfyClient {
     }
 
     /// What the server allows and has turned on (`GET /v1/config`): logins, sign-up, reservations, e-mail and
-    /// phone calls, and the topic names it doesn't allow. Doesn't need credentials.
+    /// phone calls, the topic names it doesn't allow, and its terms, privacy and legal links. Doesn't need credentials.
     ///
     /// A server without this endpoint answers 404.
     public func serverConfig() async throws -> ServerConfig {
@@ -137,7 +137,7 @@ struct TokenRequest: Encodable {
 /// An ntfy account as the server reports it in ``NtfyClient/account()``.
 ///
 /// Only the parts useful outside the web app are modelled: identity, tier, limits, usage, reserved topics,
-/// tokens and the stored web app settings. Fields the server leaves out come back as 0, false, nil or empty.
+/// tokens, synced subscriptions, e-mail addresses, phone numbers and the stored web app settings. Fields the server leaves out come back as 0, false, nil or empty.
 public struct Account: Sendable, Equatable, Decodable {
     /// The user's role on the server.
     public enum Role: Sendable, Hashable {
@@ -311,6 +311,30 @@ public struct Account: Sendable, Equatable, Decodable {
         }
     }
 
+    /// An e-mail address on the account.
+    public struct Email: Sendable, Equatable, Decodable {
+        public var address: String
+        /// The address password-reset links and account mail go to.
+        public var primary: Bool
+        /// Not verified yet: the server mailed a link and is waiting for it to be opened.
+        public var pending: Bool
+
+        public init(address: String, primary: Bool = false, pending: Bool = false) {
+            self.address = address
+            self.primary = primary
+            self.pending = pending
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            address = try c.decode(String.self, forKey: .address)
+            primary = try c.decodeIfPresent(Bool.self, forKey: .primary) ?? false
+            pending = try c.decodeIfPresent(Bool.self, forKey: .pending) ?? false
+        }
+
+        enum CodingKeys: String, CodingKey { case address, primary, pending }
+    }
+
     /// User name, or `*` when not logged in.
     public var username: String
     public var role: Role
@@ -324,18 +348,32 @@ public struct Account: Sendable, Equatable, Decodable {
     public var tokens: [AccessToken]
     /// Web app settings stored with the account. All nil for anonymous users and users who never changed them.
     public var settings: AccountSettings
+    /// Topics stored with the account, which the web app and Android app sync across devices. See
+    /// ``NtfyClient/addSyncedSubscription(topic:baseURL:displayName:)``.
+    public var syncedSubscriptions: [SyncedSubscription]
+    /// Topic on which the server posts an event whenever the account changes, so apps know to reload it. Nil for
+    /// anonymous users. Anyone who knows it can watch for those events, so keep it private like a token.
+    public var syncTopic: String?
+    /// The account's e-mail addresses, verified and pending. Only listed by servers with e-mail set up.
+    public var emails: [Email]
+    /// Verified phone numbers for call notifications. Only listed by servers with calls set up.
+    public var phoneNumbers: [String]
 
     /// True when the client isn't logged in.
     public var isAnonymous: Bool { role == .anonymous }
 
     enum CodingKeys: String, CodingKey {
-        case username, role, provisioned, tier, limits, stats, reservations, tokens
+        case username, role, provisioned, tier, limits, stats, reservations, tokens, emails
+        case syncedSubscriptions = "subscriptions"
+        case syncTopic = "sync_topic"
+        case phoneNumbers = "phone_numbers"
     }
 
     public init(
         username: String, role: Role, provisioned: Bool = false, tier: Tier? = nil, limits: Limits? = nil,
         stats: Stats? = nil, reservations: [Reservation] = [], tokens: [AccessToken] = [],
-        settings: AccountSettings = AccountSettings()
+        settings: AccountSettings = AccountSettings(), syncedSubscriptions: [SyncedSubscription] = [],
+        syncTopic: String? = nil, emails: [Email] = [], phoneNumbers: [String] = []
     ) {
         self.username = username
         self.role = role
@@ -346,6 +384,10 @@ public struct Account: Sendable, Equatable, Decodable {
         self.reservations = reservations
         self.tokens = tokens
         self.settings = settings
+        self.syncedSubscriptions = syncedSubscriptions
+        self.syncTopic = syncTopic
+        self.emails = emails
+        self.phoneNumbers = phoneNumbers
     }
 
     public init(from decoder: any Decoder) throws {
@@ -358,6 +400,10 @@ public struct Account: Sendable, Equatable, Decodable {
         stats = try c.decodeIfPresent(Stats.self, forKey: .stats)
         reservations = try c.decodeIfPresent([Reservation].self, forKey: .reservations) ?? []
         tokens = try c.decodeIfPresent([AccessToken].self, forKey: .tokens) ?? []
+        syncedSubscriptions = try c.decodeIfPresent([SyncedSubscription].self, forKey: .syncedSubscriptions) ?? []
+        syncTopic = try c.decodeIfPresent(String.self, forKey: .syncTopic).flatMap { $0.isEmpty ? nil : $0 }
+        emails = try c.decodeIfPresent([Email].self, forKey: .emails) ?? []
+        phoneNumbers = try c.decodeIfPresent([String].self, forKey: .phoneNumbers) ?? []
         // The settings sit at the top level of the account object.
         settings = try AccountSettings(from: decoder)
     }
@@ -480,6 +526,17 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
     public var enableWebPush: Bool
     /// Topic names the server won't accept, such as `docs` or `v1`.
     public var disallowedTopics: [String]
+    /// Users can reset a forgotten password by e-mail.
+    public var enableResetPassword: Bool
+    /// Terms of service users accept when they sign up (ntfy 2.39+). When set, pass `acceptTerms: true` to
+    /// ``NtfyClient/signUp(username:password:email:acceptTerms:)`` once the user accepted them.
+    public var termsURL: URL?
+    /// Privacy policy link the web app shows (ntfy 2.39+).
+    public var privacyURL: URL?
+    /// Legal notice link the web app shows (ntfy 2.39+).
+    public var legalNoticeURL: URL?
+    /// Contact for billing questions, a URL or an e-mail address. Nil if not set.
+    public var billingContact: String?
 
     enum CodingKeys: String, CodingKey {
         case baseURL = "base_url"
@@ -492,12 +549,19 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
         case enablePayments = "enable_payments"
         case enableWebPush = "enable_web_push"
         case disallowedTopics = "disallowed_topics"
+        case enableResetPassword = "enable_reset_password"
+        case termsURL = "terms_url"
+        case privacyURL = "privacy_url"
+        case legalNoticeURL = "legal_notice_url"
+        case billingContact = "billing_contact"
     }
 
     public init(
         baseURL: String = "", enableLogin: Bool = false, requireLogin: Bool = false, enableSignup: Bool = false,
         enableReservations: Bool = false, enableEmails: Bool = false, enableCalls: Bool = false,
-        enablePayments: Bool = false, enableWebPush: Bool = false, disallowedTopics: [String] = []
+        enablePayments: Bool = false, enableWebPush: Bool = false, disallowedTopics: [String] = [],
+        enableResetPassword: Bool = false, termsURL: URL? = nil, privacyURL: URL? = nil, legalNoticeURL: URL? = nil,
+        billingContact: String? = nil
     ) {
         self.baseURL = baseURL
         self.enableLogin = enableLogin
@@ -509,6 +573,11 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
         self.enablePayments = enablePayments
         self.enableWebPush = enableWebPush
         self.disallowedTopics = disallowedTopics
+        self.enableResetPassword = enableResetPassword
+        self.termsURL = termsURL
+        self.privacyURL = privacyURL
+        self.legalNoticeURL = legalNoticeURL
+        self.billingContact = billingContact
     }
 
     public init(from decoder: any Decoder) throws {
@@ -524,5 +593,14 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
         enablePayments = try flag(.enablePayments)
         enableWebPush = try flag(.enableWebPush)
         disallowedTopics = try c.decodeIfPresent([String].self, forKey: .disallowedTopics) ?? []
+        enableResetPassword = try flag(.enableResetPassword)
+        // Empty means not set. A value Foundation can't parse comes back nil instead of failing the whole config.
+        func link(_ k: CodingKeys) throws -> URL? {
+            try c.decodeIfPresent(String.self, forKey: k).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        }
+        termsURL = try link(.termsURL)
+        privacyURL = try link(.privacyURL)
+        legalNoticeURL = try link(.legalNoticeURL)
+        billingContact = try c.decodeIfPresent(String.self, forKey: .billingContact).flatMap { $0.isEmpty ? nil : $0 }
     }
 }

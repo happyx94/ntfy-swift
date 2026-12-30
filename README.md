@@ -12,7 +12,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 ## Install
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.6.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.8.0"),
 ```
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
@@ -181,6 +181,28 @@ try await admin.changePassword(current: password, new: newPassword)   // admin's
 Reserving needs a user with a tier that allows reservations, or an admin, and the server has to have
 `enable-reservations` on for `account()` to list them. `changePassword` checks the current password even on a
 token login and doesn't follow redirects. Empty strings clear the text settings.
+
+Sign up, keep the account's subscription list in sync with the ntfy apps, or delete the account:
+
+```swift
+let anon = try NtfyClient(baseURL: server)
+let config = try await anon.serverConfig()
+// Show config.termsURL first if the server has one; then:
+try await anon.signUp(username: "kim", password: password, acceptTerms: config.termsURL != nil)
+
+let kim = try NtfyClient(baseURL: server, auth: .basic(username: "kim", password: password))
+try await kim.addSyncedSubscription(topic: "backups", displayName: "Backups")
+try await kim.renameSyncedSubscription(topic: "backups", displayName: "Nightly backups")
+print(try await kim.account().syncedSubscriptions)
+try await kim.removeSyncedSubscription(topic: "backups")
+
+try await kim.deleteAccount(password: password)
+```
+
+Sign-up needs user accounts (an auth file) and `enable-signup` on the server. An admin can create users even with
+sign-up off. A server with `terms-url` set (ntfy 2.39+) turns away a sign-up that doesn't accept the terms. The
+synced list is the one the web app and the Android app share across devices; adding a topic to it doesn't subscribe
+this client. `deleteAccount` asks for the password even on a token login. Neither call follows redirects.
 
 ## Server status
 

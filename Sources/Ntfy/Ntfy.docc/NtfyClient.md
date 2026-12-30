@@ -43,6 +43,14 @@
 - ``updateSettings(_:)``
 - ``serverConfig()``
 
+### Signing up and synced subscriptions
+
+- ``signUp(username:password:email:acceptTerms:)``
+- ``deleteAccount(password:)``
+- ``addSyncedSubscription(topic:baseURL:displayName:)``
+- ``renameSyncedSubscription(topic:baseURL:displayName:)``
+- ``removeSyncedSubscription(topic:baseURL:)``
+
 ### Reserved topics
 
 - ``reserveTopic(_:everyone:)``

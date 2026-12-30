@@ -11,12 +11,17 @@ export NTFY_AUTH_FILE="$DIR/auth.db"
 export NTFY_AUTH_DEFAULT_ACCESS=read-write
 
 
+# Sign-up needs login turned on. The server allows 6 sign-ups per address a day, so restart it after a few
+# local test runs.
 NTFY_BASE_URL="http://127.0.0.1:$PORT" \
 NTFY_LISTEN_HTTP="127.0.0.1:$PORT" \
 NTFY_CACHE_FILE="$DIR/cache.db" \
 NTFY_ATTACHMENT_CACHE_DIR="$DIR/attachments" \
 NTFY_VISITOR_REQUEST_LIMIT_EXEMPT_HOSTS="127.0.0.1" \
 NTFY_ENABLE_RESERVATIONS=true \
+NTFY_ENABLE_LOGIN=true \
+NTFY_ENABLE_SIGNUP=true \
+NTFY_TERMS_URL=https://example.com/terms \
   nohup "$NTFY" serve > "$DIR/server.log" 2>&1 &
 
 for i in $(seq 1 30); do

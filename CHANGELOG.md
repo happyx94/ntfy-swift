@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0
+
+- Terms re-acceptance from ntfy 2.41: `acceptTerms()` accepts the server's current terms of service for the
+  logged-in user (`POST /v1/account/terms`). `ServerConfig` reads `termsLastUpdated` and `termsAcceptDeadline`,
+  `Account` reads `termsAccepted`, and `Account.mustAcceptTerms(_:)` says whether the user still has to accept the
+  current terms (admins never do; an acceptance in the same second as the change counts as not yet, since the
+  server reports that time rounded down).
+- `NtfyError.isTermsNotAccepted` matches the 403 with code 40303 that a 2.41 server sends after the deadline, for
+  topic requests and for reservation and synced-subscription changes. After the deadline the server closes open
+  streams; the reconnect gets 40303 and the subscription stops instead of retrying. New `NtfyError.code`.
+- The CI ntfy server is now 2.41.0, with a past terms change and a far-off deadline, plus a second server whose
+  deadline has passed for the lockout test.
+
 ## 0.8.0
 
 - Sign-up: `signUp(username:password:email:acceptTerms:)` creates an account (`POST /v1/account`). Anonymous

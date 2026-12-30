@@ -54,6 +54,77 @@ final class AccountLifecycleIntegrationTests: XCTestCase {
         let cfg = try await client(s, .none).serverConfig()
         XCTAssertTrue(cfg.enableSignup, "start_ntfy.sh turns sign-up on")
         XCTAssertEqual(cfg.termsURL, URL(string: "https://example.com/terms"))
+        // start_ntfy.sh sets 2026-01-01 and 2099-01-01 (UTC).
+        XCTAssertEqual(cfg.termsLastUpdated, Date(timeIntervalSince1970: 1_767_225_600))
+        XCTAssertEqual(cfg.termsAcceptDeadline, Date(timeIntervalSince1970: 4_070_908_800))
+    }
+
+    func testAcceptTermsAfterTheyChanged() async throws {
+        let s = try settings()
+        let cfg = try await client(s, .none).serverConfig()
+        let name = newName()
+        let password = "pw-" + UUID().uuidString
+        let login = try client(s, .basic(username: name, password: password))
+        addTeardownBlock { try? await login.deleteAccount(password: password) }
+
+        // Created by an admin, so the user never accepted anything.
+        try await client(s, s.admin).signUp(username: name, password: password)
+        var me = try await login.account()
+        XCTAssertNil(me.termsAccepted)
+        XCTAssertTrue(me.mustAcceptTerms(cfg))
+
+        try await login.acceptTerms()
+        me = try await login.account()
+        let accepted = try XCTUnwrap(me.termsAccepted)
+        XCTAssertLessThan(abs(accepted.timeIntervalSinceNow), 300)
+        XCTAssertFalse(me.mustAcceptTerms(cfg))
+        // Accepting again is fine.
+        try await login.acceptTerms()
+
+        let admin = try await client(s, s.admin).account()
+        XCTAssertFalse(admin.mustAcceptTerms(cfg), "admins are exempt")
+        await expectStatus(401, "accept without a login") { try await self.client(s, .none).acceptTerms() }
+    }
+
+    /// Against the second server from start_ntfy.sh, whose terms deadline has passed (NTFY_LATE_URL/USER/PASS).
+    func testLockedOutUntilTermsAccepted() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let u = env["NTFY_LATE_URL"], let url = URL(string: u), let user = env["NTFY_LATE_USER"],
+            let pass = env["NTFY_LATE_PASS"]
+        else {
+            if env["NTFY_REQUIRED"] == "1" { XCTFail("NTFY_LATE_* must be set in CI") }
+            throw XCTSkip("NTFY_LATE_* not set")
+        }
+        let late = try NtfyClient(baseURL: url, auth: .basic(username: user, password: pass))
+        let topic = "it-late-" + UUID().uuidString.prefix(8).lowercased()
+
+        let cfg = try await late.serverConfig()
+        XCTAssertNotNil(cfg.termsAcceptDeadline)
+        var me = try await late.account()
+        XCTAssertTrue(me.mustAcceptTerms(cfg))
+
+        func expectLocked(_ what: String, _ call: () async throws -> Void) async {
+            do {
+                try await call()
+                XCTFail("\(what): expected 40303")
+            } catch let e as NtfyError {
+                XCTAssertTrue(e.isTermsNotAccepted, "\(what): \(e)")
+                if case .server(_, _, _, let link) = e { XCTAssertEqual(link, "https://example.com/terms", what) }
+            } catch {
+                XCTFail("\(what): \(error)")
+            }
+        }
+        await expectLocked("publish") { _ = try await late.publish(topic: topic, "before") }
+        // The subscription stops on the 403 instead of reconnecting.
+        await expectLocked("subscribe") {
+            for try await _ in late.subscribe(topics: [topic]) {}
+        }
+
+        try await late.acceptTerms()
+        let sent = try await late.publish(topic: topic, "after")
+        XCTAssertEqual(sent.message, "after")
+        me = try await late.account()
+        XCTAssertFalse(me.mustAcceptTerms(cfg))
     }
 
     func testSignUpNeedsTheTermsThenDeleteAccount() async throws {
@@ -82,6 +153,10 @@ final class AccountLifecycleIntegrationTests: XCTestCase {
         XCTAssertEqual(me.username, name)
         XCTAssertEqual(me.role, .user)
         XCTAssertNotNil(me.syncTopic)
+        // Accepting at sign-up counts for the current terms.
+        XCTAssertNotNil(me.termsAccepted)
+        let cfg = try await anon.serverConfig()
+        XCTAssertFalse(me.mustAcceptTerms(cfg))
 
         let token = try await login.createAccessToken(label: "it-delete", expires: .after(600))
         let viaToken = try client(s, .token(token.token))

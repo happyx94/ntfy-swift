@@ -47,6 +47,7 @@
 
 - ``signUp(username:password:email:acceptTerms:)``
 - ``deleteAccount(password:)``
+- ``acceptTerms()``
 - ``addSyncedSubscription(topic:baseURL:displayName:)``
 - ``renameSyncedSubscription(topic:baseURL:displayName:)``
 - ``removeSyncedSubscription(topic:baseURL:)``

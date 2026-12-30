@@ -23,6 +23,17 @@ public enum NtfyError: Error, Sendable, Equatable {
         return nil
     }
 
+    /// ntfy's own error code for ``server(status:code:message:link:)``, otherwise nil.
+    public var code: Int? {
+        if case .server(_, let code, _, _) = self { return code }
+        return nil
+    }
+
+    /// The user missed the deadline to accept the server's current terms of service (403, code 40303, ntfy 2.41+).
+    /// Publishing, polling, subscribing and changes to reservations and synced subscriptions fail this way until
+    /// ``NtfyClient/acceptTerms()`` succeeds; the error's `link` is the terms URL.
+    public var isTermsNotAccepted: Bool { code == 40303 }
+
     /// Worth retrying later: request timeout (408), rate limited (429) or a server-side failure (5xx).
     public var isTransient: Bool {
         guard let status else { return false }

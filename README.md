@@ -12,7 +12,7 @@ This is an unofficial library and isn't affiliated with the ntfy project.
 ## Install
 
 ```swift
-.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.8.0"),
+.package(url: "https://github.com/happyx94/ntfy-swift.git", from: "0.9.0"),
 ```
 
 and add `.product(name: "Ntfy", package: "ntfy-swift")` to your target. macOS 13, iOS 16, tvOS 16, watchOS 9,
@@ -203,6 +203,23 @@ Sign-up needs user accounts (an auth file) and `enable-signup` on the server. An
 sign-up off. A server with `terms-url` set (ntfy 2.39+) turns away a sign-up that doesn't accept the terms. The
 synced list is the one the web app and the Android app share across devices; adding a topic to it doesn't subscribe
 this client. `deleteAccount` asks for the password even on a token login. Neither call follows redirects.
+
+When a server changes its terms (ntfy 2.41+), users have to accept them again. After the server's deadline, their
+topic requests and changes to reservations or synced subscriptions fail with code 40303 until they do:
+
+```swift
+let config = try await kim.serverConfig()
+if try await kim.account().mustAcceptTerms(config) {
+    // Show config.termsURL; calling acceptTerms() is the acceptance.
+    try await kim.acceptTerms()
+}
+
+do {
+    for try await event in kim.subscribe(topics: ["backups"]) { print(event) }
+} catch let e as NtfyError where e.isTermsNotAccepted {
+    // Past config.termsAcceptDeadline: ask the user, call acceptTerms(), then subscribe again.
+}
+```
 
 ## Server status
 

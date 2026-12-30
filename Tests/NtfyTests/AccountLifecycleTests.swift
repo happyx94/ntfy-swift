@@ -240,4 +240,76 @@ final class AccountLifecycleTests: XCTestCase {
         XCTAssertNil(old.termsURL)
         XCTAssertNil(old.billingContact)
     }
+
+    func testAcceptTermsPostsWithNoBody() async throws {
+        let ok = self.ok
+        StubProtocol.reset { _ in (200, ok) }
+        try await client().acceptTerms()
+        let r = try XCTUnwrap(StubProtocol.requests.last)
+        XCTAssertEqual(r.method, "POST")
+        XCTAssertEqual(r.url.absoluteString, "https://ntfy.example.com/sub/v1/account/terms")
+        XCTAssertNotNil(r.header("Authorization"))
+        XCTAssertTrue(r.body.isEmpty)
+    }
+
+    func testTermsNotAcceptedError() async throws {
+        StubProtocol.reset { _ in
+            (403, json(#"{"code":40303,"http":403,"error":"forbidden: please accept the Terms of Service in the web app, or via POST /v1/account/terms, to continue using the service","link":"https://example.com/terms"}"#))
+        }
+        do {
+            _ = try await client().publish(topic: "alerts", "hi")
+            XCTFail("expected an error")
+        } catch let e as NtfyError {
+            XCTAssertTrue(e.isTermsNotAccepted)
+            XCTAssertEqual(e.code, 40303)
+            XCTAssertFalse(e.isTransient)
+            if case .server(_, _, _, let link) = e { XCTAssertEqual(link, "https://example.com/terms") }
+        }
+        XCTAssertFalse(NtfyError.server(status: 403, code: 40301, message: "forbidden", link: nil).isTermsNotAccepted)
+        XCTAssertNil(NtfyError.invalidTopic("x").code)
+    }
+
+    func testServerConfigReadsTermsDates() throws {
+        let cfg = try JSONDecoder().decode(
+            ServerConfig.self,
+            from: json(#"{"terms_url":"https://example.com/terms","terms_last_updated":1798000000,"terms_accept_deadline":1799000000}"#))
+        XCTAssertEqual(cfg.termsLastUpdated, Date(timeIntervalSince1970: 1_798_000_000))
+        XCTAssertEqual(cfg.termsAcceptDeadline, Date(timeIntervalSince1970: 1_799_000_000))
+        let unset = try JSONDecoder().decode(
+            ServerConfig.self, from: json(#"{"terms_last_updated":0,"terms_accept_deadline":0}"#))
+        XCTAssertNil(unset.termsLastUpdated)
+        XCTAssertNil(unset.termsAcceptDeadline)
+        XCTAssertNil(try JSONDecoder().decode(ServerConfig.self, from: json("{}")).termsLastUpdated)
+    }
+
+    func testMustAcceptTerms() throws {
+        let updated = Date(timeIntervalSince1970: 1_798_000_000)
+        let cfg = ServerConfig(termsURL: URL(string: "https://example.com/terms"), termsLastUpdated: updated)
+        let noChange = ServerConfig(termsURL: URL(string: "https://example.com/terms"))
+
+        let never = Account(username: "kim", role: .user)
+        XCTAssertTrue(never.mustAcceptTerms(cfg))
+        XCTAssertFalse(never.mustAcceptTerms(noChange), "nothing to accept without terms_last_updated")
+
+        let before = Account(username: "kim", role: .user, termsAccepted: updated.addingTimeInterval(-1))
+        XCTAssertTrue(before.mustAcceptTerms(cfg))
+        // The same second counts as not yet: the server may hold a fraction of a second more than it reports.
+        let sameSecond = Account(username: "kim", role: .user, termsAccepted: updated.addingTimeInterval(0.4))
+        XCTAssertTrue(sameSecond.mustAcceptTerms(cfg))
+        let nextSecond = Account(username: "kim", role: .user, termsAccepted: updated.addingTimeInterval(1))
+        XCTAssertFalse(nextSecond.mustAcceptTerms(cfg))
+        let after = Account(username: "kim", role: .user, termsAccepted: updated.addingTimeInterval(60))
+        XCTAssertFalse(after.mustAcceptTerms(cfg))
+
+        XCTAssertFalse(Account(username: "root", role: .admin).mustAcceptTerms(cfg), "admins are exempt")
+        XCTAssertFalse(Account(username: "*", role: .anonymous).mustAcceptTerms(cfg))
+    }
+
+    func testAccountReadsTermsAccepted() throws {
+        let a = try JSONDecoder().decode(
+            Account.self, from: json(#"{"username":"kim","role":"user","terms_accepted":1798000100}"#))
+        XCTAssertEqual(a.termsAccepted, Date(timeIntervalSince1970: 1_798_000_100))
+        let none = try JSONDecoder().decode(Account.self, from: json(#"{"username":"kim","role":"user"}"#))
+        XCTAssertNil(none.termsAccepted)
+    }
 }

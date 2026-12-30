@@ -358,22 +358,39 @@ public struct Account: Sendable, Equatable, Decodable {
     public var emails: [Email]
     /// Verified phone numbers for call notifications. Only listed by servers with calls set up.
     public var phoneNumbers: [String]
+    /// When the user last accepted the server's terms of service, at sign-up or through
+    /// ``NtfyClient/acceptTerms()``. Nil if they never did or the server doesn't report it (before ntfy 2.41).
+    public var termsAccepted: Date?
 
     /// True when the client isn't logged in.
     public var isAnonymous: Bool { role == .anonymous }
+
+    /// True when the user has to accept the server's current terms of service: the terms changed
+    /// (``ServerConfig/termsLastUpdated``) and the user hasn't accepted them since. Admins and anonymous users never
+    /// do. Once ``ServerConfig/termsAcceptDeadline`` has passed, such a user can't use any topic, or change their
+    /// reservations and synced subscriptions, until they call ``NtfyClient/acceptTerms()``.
+    ///
+    /// An acceptance in the same second as the change counts as not yet: the server may hold the change time to a
+    /// fraction of a second, but reports it rounded down. Accepting again is always allowed.
+    public func mustAcceptTerms(_ config: ServerConfig) -> Bool {
+        guard let updated = config.termsLastUpdated, role != .admin, role != .anonymous else { return false }
+        guard let accepted = termsAccepted else { return true }
+        return accepted.timeIntervalSince1970.rounded(.down) <= updated.timeIntervalSince1970.rounded(.down)
+    }
 
     enum CodingKeys: String, CodingKey {
         case username, role, provisioned, tier, limits, stats, reservations, tokens, emails
         case syncedSubscriptions = "subscriptions"
         case syncTopic = "sync_topic"
         case phoneNumbers = "phone_numbers"
+        case termsAccepted = "terms_accepted"
     }
 
     public init(
         username: String, role: Role, provisioned: Bool = false, tier: Tier? = nil, limits: Limits? = nil,
         stats: Stats? = nil, reservations: [Reservation] = [], tokens: [AccessToken] = [],
         settings: AccountSettings = AccountSettings(), syncedSubscriptions: [SyncedSubscription] = [],
-        syncTopic: String? = nil, emails: [Email] = [], phoneNumbers: [String] = []
+        syncTopic: String? = nil, emails: [Email] = [], phoneNumbers: [String] = [], termsAccepted: Date? = nil
     ) {
         self.username = username
         self.role = role
@@ -388,6 +405,7 @@ public struct Account: Sendable, Equatable, Decodable {
         self.syncTopic = syncTopic
         self.emails = emails
         self.phoneNumbers = phoneNumbers
+        self.termsAccepted = termsAccepted
     }
 
     public init(from decoder: any Decoder) throws {
@@ -404,6 +422,7 @@ public struct Account: Sendable, Equatable, Decodable {
         syncTopic = try c.decodeIfPresent(String.self, forKey: .syncTopic).flatMap { $0.isEmpty ? nil : $0 }
         emails = try c.decodeIfPresent([Email].self, forKey: .emails) ?? []
         phoneNumbers = try c.decodeIfPresent([String].self, forKey: .phoneNumbers) ?? []
+        termsAccepted = try unixDate(c, .termsAccepted)
         // The settings sit at the top level of the account object.
         settings = try AccountSettings(from: decoder)
     }
@@ -537,6 +556,14 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
     public var legalNoticeURL: URL?
     /// Contact for billing questions, a URL or an e-mail address. Nil if not set.
     public var billingContact: String?
+    /// When the terms of service last changed (ntfy 2.41+). Users who haven't accepted them since are asked to, see
+    /// ``Account/mustAcceptTerms(_:)``. Nil if not set.
+    public var termsLastUpdated: Date?
+    /// When users who haven't accepted the current terms lose access to all topics (ntfy 2.41+). From then on the
+    /// server closes their open subscriptions and answers their topic requests, and changes to their reservations
+    /// and synced subscriptions, with 403 and code 40303 (``NtfyError/isTermsNotAccepted``), until they call
+    /// ``NtfyClient/acceptTerms()``. Nil if there is no deadline.
+    public var termsAcceptDeadline: Date?
 
     enum CodingKeys: String, CodingKey {
         case baseURL = "base_url"
@@ -554,6 +581,8 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
         case privacyURL = "privacy_url"
         case legalNoticeURL = "legal_notice_url"
         case billingContact = "billing_contact"
+        case termsLastUpdated = "terms_last_updated"
+        case termsAcceptDeadline = "terms_accept_deadline"
     }
 
     public init(
@@ -561,7 +590,7 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
         enableReservations: Bool = false, enableEmails: Bool = false, enableCalls: Bool = false,
         enablePayments: Bool = false, enableWebPush: Bool = false, disallowedTopics: [String] = [],
         enableResetPassword: Bool = false, termsURL: URL? = nil, privacyURL: URL? = nil, legalNoticeURL: URL? = nil,
-        billingContact: String? = nil
+        billingContact: String? = nil, termsLastUpdated: Date? = nil, termsAcceptDeadline: Date? = nil
     ) {
         self.baseURL = baseURL
         self.enableLogin = enableLogin
@@ -578,6 +607,8 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
         self.privacyURL = privacyURL
         self.legalNoticeURL = legalNoticeURL
         self.billingContact = billingContact
+        self.termsLastUpdated = termsLastUpdated
+        self.termsAcceptDeadline = termsAcceptDeadline
     }
 
     public init(from decoder: any Decoder) throws {
@@ -602,5 +633,13 @@ public struct ServerConfig: Sendable, Equatable, Decodable {
         privacyURL = try link(.privacyURL)
         legalNoticeURL = try link(.legalNoticeURL)
         billingContact = try c.decodeIfPresent(String.self, forKey: .billingContact).flatMap { $0.isEmpty ? nil : $0 }
+        termsLastUpdated = try unixDate(c, .termsLastUpdated)
+        termsAcceptDeadline = try unixDate(c, .termsAcceptDeadline)
     }
+}
+
+/// A Unix timestamp in seconds, where 0 or a missing key means not set.
+fileprivate func unixDate<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) throws -> Date? {
+    guard let seconds = try c.decodeIfPresent(Int64.self, forKey: key), seconds > 0 else { return nil }
+    return Date(timeIntervalSince1970: TimeInterval(seconds))
 }

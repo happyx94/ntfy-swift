@@ -63,6 +63,28 @@ extension NtfyClient {
         _ = try await send(req, followRedirects: false)
     }
 
+    /// Accept the server's current terms of service for the logged-in user (`POST /v1/account/terms`, ntfy 2.41+).
+    ///
+    /// A server that changed its terms (``ServerConfig/termsLastUpdated``) asks users to accept them again, and after
+    /// ``ServerConfig/termsAcceptDeadline`` it refuses their topic requests with code 40303
+    /// (``NtfyError/isTermsNotAccepted``). Show the user ``ServerConfig/termsURL`` first: calling this is the
+    /// acceptance. Afterwards ``Account/termsAccepted`` is set and topics work again. A subscription that threw
+    /// 40303 has stopped, so start it again.
+    ///
+    /// ```swift
+    /// let config = try await ntfy.serverConfig()
+    /// if try await ntfy.account().mustAcceptTerms(config) {
+    ///     // show config.termsURL, then on "Accept":
+    ///     try await ntfy.acceptTerms()
+    /// }
+    /// ```
+    ///
+    /// - Throws: ``NtfyError/server(status:code:message:link:)`` with status 401 when not logged in, or 404 from a
+    ///   server without terms of service (`terms-url` not set) or older than 2.41.
+    public func acceptTerms() async throws {
+        _ = try await send(request("POST", ["v1", "account", "terms"]))
+    }
+
     /// Add a topic to the subscriptions stored with the account (`POST /v1/account/subscription`), the list the web
     /// app and the Android app keep in sync across devices. ``Account/syncedSubscriptions`` reads it back.
     ///
